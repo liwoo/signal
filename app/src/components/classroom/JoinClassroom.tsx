@@ -155,7 +155,7 @@ function JoinCard({ initialCode }: { initialCode: string }) {
             <div className="text-[10px] tracking-[3px] text-[var(--color-dim)]">YOU&apos;RE IN</div>
             <div className="font-[family-name:var(--font-display)] text-xl text-[var(--color-signal)]">{state.preview.name}</div>
             <p className="text-[12px] leading-[1.7] text-[var(--color-foreground)] opacity-80">
-              {state.preview.teacherName} can now follow your progress. head in — maya&apos;s waiting.
+              {state.preview.coTeacherNames.length ? "your teachers" : state.preview.teacherName} can now follow your progress. head in — maya&apos;s waiting.
             </p>
             <Link
               href="/play"
@@ -177,6 +177,9 @@ function FoundClass({ preview, busy, onJoin, onBack }: {
   onJoin: () => void;
   onBack: () => void;
 }) {
+  // "ms banda", "ms banda and mr phiri", "ms banda, mr phiri and ms tembo"
+  const teachers = [preview.teacherName, ...preview.coTeacherNames];
+  const teacherList = teachers.length === 1 ? teachers[0] : `${teachers.slice(0, -1).join(", ")} and ${teachers[teachers.length - 1]}`;
   const heading = (
     <div className="text-center">
       <div className="font-[family-name:var(--font-display)] text-xl text-[var(--color-signal)] break-words">{preview.name}</div>
@@ -184,6 +187,9 @@ function FoundClass({ preview, busy, onJoin, onBack }: {
         taught by {preview.teacherName}
         {preview.teacherSchool && <> · {preview.teacherSchool}</>}
       </div>
+      {preview.coTeacherNames.length > 0 && (
+        <div className="text-[11px] text-[var(--color-dim)] mt-0.5">with {preview.coTeacherNames.join(", ")}</div>
+      )}
     </div>
   );
 
@@ -231,7 +237,7 @@ function FoundClass({ preview, busy, onJoin, onBack }: {
     <div className="flex flex-col gap-4">
       {heading}
       <div className="border-l-2 border-[var(--color-info)] pl-3 text-[11px] leading-[1.7] text-[var(--color-foreground)] opacity-80">
-        joining shares your name, email, chapter progress, xp and in-game activity (passed and failed tries, hints, when you last played) with {preview.teacherName}.
+        joining shares your name, email, chapter progress, xp and in-game activity (passed and failed tries, hints, when you last played) with {teacherList}, and any co-teacher they add later.
         your code and chats with maya are not shared. you can leave the class any time.
       </div>
       <ActionButton solid disabled={busy} onClick={onJoin}>{busy ? "JOINING…" : "JOIN CLASS"}</ActionButton>

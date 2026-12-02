@@ -105,9 +105,12 @@ const SECTIONS: LegalSection[] = [
       <p>
         If you join a teacher&apos;s class with a join code, that teacher can see your name, email, avatar, chapter
         progress, XP, zen library and in-game activity: code submissions passed or failed, hints opened, game overs, and
-        when you last played. They cannot see the code you write or your chats with Maya, and they cannot change your
-        progress. You can leave a class at any time from <A href="/join">/join</A>, and the teacher immediately loses
-        access. Teachers see only the students in their own classes.
+        when you last played. A class can have up to 3 co-teachers, added by the teacher who owns it; co-teachers see the
+        same information. Before you join, you see who teaches the class. They cannot see the code you write or your chats
+        with Maya, and they cannot change your progress. You can leave a class at any time from{" "}
+        <A href="/join">/join</A>, and its teachers immediately lose access. Teachers see only the students in classes
+        they teach. When a teacher invites a co-teacher, we store the invited email address until the invitation is
+        accepted, declined, revoked or expires (after 14 days).
       </p>
     ),
   },

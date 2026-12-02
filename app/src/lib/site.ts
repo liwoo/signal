@@ -17,7 +17,7 @@ export const PRICE_SINGLE = process.env.NEXT_PUBLIC_PRICE_SINGLE || "9.99";
 export const REFUND_WINDOW_DAYS = 14;
 
 /** Shown on /privacy and /terms. Bump whenever either document changes. */
-export const LEGAL_LAST_UPDATED = "November 5, 2026";
+export const LEGAL_LAST_UPDATED = "December 2, 2026";
 
 const OG_IMAGE = {
   url: "/og.jpg",
