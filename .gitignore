@@ -1,0 +1,3 @@
+# Supabase CLI local state (machine-specific caches, not source)
+supabase/.temp/
+supabase/.branches/
