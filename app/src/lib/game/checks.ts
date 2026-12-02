@@ -1,12 +1,21 @@
 import type { CheckReport, DiffLine, MissionCheck, OutputDiff } from "@/types/game";
 
 /**
- * Normalize program output the way grading does: surrounding whitespace is
- * ignored, and an interpunct separator (· • ∙) from an older brief reads as the
- * plain dash (paste is disabled, so required output is keyboard ASCII).
+ * Normalize program output the way grading does:
+ *   - an interpunct separator (· • ∙) from an older brief reads as the plain
+ *     dash (paste is disabled, so required output is keyboard ASCII),
+ *   - each line is trimmed and runs of spaces/tabs collapse to one, so a stray
+ *     or doubled space never hard-fails a beginner — the dash, the words, their
+ *     order, and the line breaks still have to be right (diffOutput still names
+ *     exactly what's off). No expectedOutput relies on repeated inner spacing.
  */
 export function normalizeOutput(s: string): string {
-  return s.trim().replace(/[·•∙]/g, "-");
+  return s
+    .replace(/[·•∙]/g, "-")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .trim();
 }
 
 export function outputsMatch(output: string, expected: string): boolean {

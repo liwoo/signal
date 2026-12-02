@@ -148,13 +148,16 @@ var Sublevel = 3
         parTimeSeconds: 60,
       },
       events: [
+        // Deferred well past this step's 60s par: the first coding step should
+        // give a beginner room to read and try before any guard pressure. The
+        // beat still lands for slower players, but no longer panics them at 18s.
         {
-          triggerAtSeconds: 18,
+          triggerAtSeconds: 75,
           type: "story",
           message: "wait.\n\n...footsteps. right outside my door.",
         },
         {
-          triggerAtSeconds: 20,
+          triggerAtSeconds: 78,
           type: "rush",
           message: "GUARD APPROACHING",
         },
@@ -164,7 +167,10 @@ var Sublevel = 3
   events: [], // level-wide events (none for ch1 — steps handle their own)
   timer: {
     timeLimitSeconds: 210,
-    gameOverOnExpiry: true,
+    // Chapter 1 is the first code anyone writes — never capture them on the
+    // clock here. Expiry switches to jeopardy (pressure), not game over, so a
+    // beginner mid-attempt on the first coding step is never killed by the timer.
+    gameOverOnExpiry: false,
   },
   isBoss: false,
   parTimeSeconds: 90,
