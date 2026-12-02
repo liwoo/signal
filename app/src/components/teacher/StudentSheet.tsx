@@ -40,12 +40,14 @@ function describeEvent(e: ProgressEvent): { text: string; dot: string } {
   }
 }
 
-export function StudentSheet({ row, student, now, onClose, onRemove }: {
+export function StudentSheet({ row, student, now, onClose, onRemove, ownerName = null }: {
   row: RosterRow;
   student: StudentSummary;
   now: number;
   onClose: () => void;
   onRemove: () => void;
+  /** Set when the viewer is a co-teacher: only the owner can remove students. */
+  ownerName?: string | null;
 }) {
   const chapters = classroomChaptersFor(student.language);
   const done = new Set(student.progress.completedChapterIds);
@@ -157,9 +159,13 @@ export function StudentSheet({ row, student, now, onClose, onRemove }: {
         </section>
 
         <Separator />
-        <Button variant="outline" className="self-start text-tc-destructive hover:text-tc-destructive" onClick={onRemove}>
-          <UserMinus /> Remove from class
-        </Button>
+        {ownerName ? (
+          <p className="text-xs text-tc-muted-foreground">Only {ownerName}, the class owner, can remove students.</p>
+        ) : (
+          <Button variant="outline" className="self-start text-tc-destructive hover:text-tc-destructive" onClick={onRemove}>
+            <UserMinus /> Remove from class
+          </Button>
+        )}
       </div>
     </Sheet>
   );

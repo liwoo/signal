@@ -15,8 +15,11 @@ const FEATURES = [
   { icon: BarChart3, title: "Track progress", body: "See who's playing, which step they're on, and who's stuck." },
 ];
 
-/** `checking`: the session is still resolving — show the page, hold the button. */
-export function TeacherSignIn({ checking = false }: { checking?: boolean }) {
+/**
+ * `checking`: the session is still resolving — show the page, hold the button.
+ * `inviteId`: opened from a co-teacher invite link — explain it and come back to it after sign-in.
+ */
+export function TeacherSignIn({ checking = false, inviteId }: { checking?: boolean; inviteId?: string }) {
   const { signInWithGoogle, authAvailable } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,10 +31,19 @@ export function TeacherSignIn({ checking = false }: { checking?: boolean }) {
         <Card>
           <CardHeader className="text-center">
             <h1 className="sr-only">SIGNAL for teachers</h1>
-            <CardTitle className="text-xl">Teacher sign in</CardTitle>
+            <CardTitle className="text-xl">{inviteId ? "You're invited to co-teach" : "Teacher sign in"}</CardTitle>
             <CardDescription>
-              Run SIGNAL with your class: students learn Go, Python, JavaScript or Rust by playing, and you see who&apos;s
-              progressing and who&apos;s stuck. Use the Google account you teach with.
+              {inviteId ? (
+                <>
+                  A colleague shared a SIGNAL class with you. Sign in with the Google account this invite was sent to —
+                  you&apos;ll set up a teacher account if you don&apos;t have one, then accept.
+                </>
+              ) : (
+                <>
+                  Run SIGNAL with your class: students learn Go, Python, JavaScript or Rust by playing, and you see
+                  who&apos;s progressing and who&apos;s stuck. Use the Google account you teach with.
+                </>
+              )}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-6">
@@ -43,7 +55,7 @@ export function TeacherSignIn({ checking = false }: { checking?: boolean }) {
                 setBusy(true);
                 setError(null);
                 try {
-                  await signInWithGoogle("/teach");
+                  await signInWithGoogle(inviteId ? `/teach/invite/${encodeURIComponent(inviteId)}` : "/teach");
                 } catch {
                   setError("Sign-in failed. Please try again.");
                   setBusy(false);

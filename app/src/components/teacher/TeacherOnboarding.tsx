@@ -14,7 +14,12 @@ import { Logo } from "./brand";
 import { sentence } from "./status";
 
 /** First visit to /teach: turn this Google sign-in into a teacher account. */
-export function TeacherOnboarding({ user, onCreated }: { user: User; onCreated: (account: TeacherAccount) => void }) {
+export function TeacherOnboarding({ user, onCreated, invited = false }: {
+  user: User;
+  onCreated: (account: TeacherAccount) => void;
+  /** Arrived through a co-teacher invite: the invitation is waiting on the next screen. */
+  invited?: boolean;
+}) {
   const { signOut } = useAuth();
   const meta = user.user_metadata ?? {};
   const [fullName, setFullName] = useState<string>((meta.full_name as string) || (meta.name as string) || "");
@@ -47,7 +52,9 @@ export function TeacherOnboarding({ user, onCreated }: { user: User; onCreated: 
             <CardHeader>
               <CardTitle className="text-xl">Create your teacher account</CardTitle>
               <CardDescription>
-                Teacher accounts manage classes and see student progress. They&apos;re kept separate from student accounts.
+                {invited
+                  ? "One step before you can accept your co-teaching invitation. Teacher accounts are kept separate from student accounts."
+                  : "Teacher accounts manage classes and see student progress. They're kept separate from student accounts."}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-5">

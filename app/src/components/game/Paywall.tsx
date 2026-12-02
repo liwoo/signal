@@ -10,17 +10,28 @@ import {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
+  ArrowDown,
   ArrowRight,
+  BellRing,
   Check,
+  CircleCheck,
+  Eye,
+  EyeOff,
   GraduationCap,
+  KeyRound,
+  LayoutDashboard,
   LifeBuoy,
+  LogIn,
   MessageCircle,
   Play,
   Pause,
+  School,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Target,
   Terminal,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -96,16 +107,98 @@ const OUTCOME_LABEL = {
   soon: "Coming soon",
 } as const;
 
-// Illustrative class. "Chapters" counts what the real dashboard counts: the
-// chapters playable today in the student's language.
+// Illustrative class, one student per status. "Chapters" counts what the real
+// dashboard counts: the chapters playable today in the student's language.
 function sampleRoster(playable: LandingCurriculum["playableByLanguage"]) {
   return [
-    { name: "Diego R.", initials: "DR", language: "Go", progress: `2 of ${playable.go}`, status: "Needs help", kind: "help" },
-    { name: "Amara O.", initials: "AO", language: "Go", progress: `4 of ${playable.go}`, status: "Learning", kind: "active" },
-    { name: "Priya N.", initials: "PN", language: "Python", progress: `${playable.python} of ${playable.python}`, status: "Completed", kind: "done" },
-    { name: "Kwame A.", initials: "KA", language: "JavaScript", progress: `2 of ${playable.javascript}`, status: "Learning", kind: "active" },
+    { name: "Diego R.", initials: "DR", language: "Go", done: `1 of ${playable.go}`, nowOn: "Ch 2 · step 3", seen: "2 min ago", status: "Stuck", kind: "stuck" },
+    { name: "Chikondi M.", initials: "CM", language: "Python", done: `2 of ${playable.python}`, nowOn: "Ch 3 · step 2", seen: "Just now", status: "Active", kind: "active" },
+    { name: "Priya N.", initials: "PN", language: "JavaScript", done: `${playable.javascript} of ${playable.javascript}`, nowOn: "All done", seen: "Yesterday", status: "Finished", kind: "done" },
+    { name: "Kwame A.", initials: "KA", language: "Go", done: `1 of ${playable.go}`, nowOn: "Ch 2 · step 1", seen: "9 days ago", status: "Idle", kind: "idle" },
+    { name: "Tiwonge B.", initials: "TB", language: "Rust", done: `0 of ${playable.rust}`, nowOn: "Not yet", seen: "Joined today", status: "Not started", kind: "new" },
   ];
 }
+
+// How a class gets going, teacher and students side by side.
+const CLASS_FLOW = [
+  {
+    icon: School,
+    who: "You",
+    title: "Create a class",
+    text: "Sign in at /teach with your school Google account. One class per group or period.",
+  },
+  {
+    icon: KeyRound,
+    who: "You",
+    title: "Share the code",
+    text: "Each class gets a 6-letter code and an invite link. Put it on the projector in one tap.",
+  },
+  {
+    icon: LogIn,
+    who: "Students",
+    title: "Join and play",
+    text: "They sign in with Google, enter the code, and pick Go, Python, JavaScript, or Rust.",
+  },
+  {
+    icon: LayoutDashboard,
+    who: "You",
+    title: "Watch the dashboard",
+    text: "It refreshes every minute and works on your phone, so you can walk the room.",
+  },
+];
+
+// The real status rules (src/lib/classroom/summary.ts), in plain words.
+const STATUS_RULES = [
+  { kind: "stuck", label: "Stuck", rule: "Failed the same step 5 or more times. Go help." },
+  { kind: "active", label: "Active", rule: "Playing and moving forward." },
+  { kind: "idle", label: "Idle", rule: "Nothing for 7 days or more. Worth a check-in." },
+  { kind: "new", label: "Not started", rule: "Joined, but hasn’t played yet." },
+  { kind: "done", label: "Finished", rule: "Cleared every chapter playable in their language." },
+];
+
+const TEACHER_BENEFITS = [
+  {
+    icon: BellRing,
+    title: "Catch them before they quit",
+    text: "A student stuck on one step is flagged, so you know who to walk over to.",
+  },
+  {
+    icon: CircleCheck,
+    title: "Nothing to mark",
+    text: "A real compiler checks every program. Class time goes to helping, not grading.",
+  },
+  {
+    icon: Target,
+    title: "Beginners keep up",
+    text: "Every task says why it matters before it asks for code, so non-coders aren’t lost.",
+  },
+  {
+    icon: Smartphone,
+    title: "Their pace, any device",
+    text: "Students play in the browser on a phone or laptop. Progress saves to their account.",
+  },
+];
+
+const TEACHERS_SEE = [
+  "Name and email",
+  "Chapter and step they’re on",
+  "Passed and failed tries, hints, game overs",
+  "When they last played",
+];
+
+const STAYS_PRIVATE = [
+  "The code they write",
+  "Their chats with Maya",
+  "Students in other classes",
+  "Teachers can’t change anyone’s progress",
+];
+
+const STUDENT_PERKS = [
+  "Your teacher can help at the exact step you’re stuck on.",
+  "Progress from before you joined still counts.",
+  "Your code and your chats with Maya stay private.",
+  "See who teaches the class before you join. Leave any time.",
+];
 
 function subscribeToMotionPreference(onChange: () => void) {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -277,17 +370,18 @@ export function Paywall({ pitch, playerXP, playerLevel }: PaywallProps) {
               )}
             </div>
             <div className={styles.heroLinks}>
-              <Link
-                href="/teach"
+              <a
+                href="#classrooms"
                 onClick={() => trackLandingCta("teach", "hero")}
               >
-                TEACHER? SET UP A CLASS <span aria-hidden="true">▸</span>
-              </Link>
+                I TEACH · SEE THE CLASS DASHBOARD{" "}
+                <span aria-hidden="true">▸</span>
+              </a>
               <Link
                 href="/join"
                 onClick={() => trackLandingCta("join", "hero")}
               >
-                HAVE A CLASS CODE? <span aria-hidden="true">▸</span>
+                GOT A CLASS CODE? JOIN <span aria-hidden="true">▸</span>
               </Link>
             </div>
           </div>
@@ -313,6 +407,33 @@ export function Paywall({ pitch, playerXP, playerLevel }: PaywallProps) {
             </div>
           </dl>
         </section>
+
+        <nav className={styles.audienceStrip} aria-label="Choose your path">
+          <div className={`${styles.container} ${styles.audienceGrid}`}>
+            <Link
+              href="/play"
+              className={styles.audienceCard}
+              onClick={() => trackLandingCta("play", "audience")}
+            >
+              <span className={styles.audienceLabel}>I’m learning</span>
+              <strong>Write real code. Break Maya out.</strong>
+              <span className={styles.audienceAction}>
+                Start the escape free <ArrowRight size={16} aria-hidden="true" />
+              </span>
+            </Link>
+            <a
+              href="#classrooms"
+              className={styles.audienceCard}
+              onClick={() => trackLandingCta("teach", "audience")}
+            >
+              <span className={styles.audienceLabel}>I teach</span>
+              <strong>See every student’s progress, live.</strong>
+              <span className={styles.audienceAction}>
+                See the teacher dashboard <ArrowDown size={16} aria-hidden="true" />
+              </span>
+            </a>
+          </div>
+        </nav>
 
         <section
           id="how-it-works"
@@ -554,42 +675,218 @@ export function Paywall({ pitch, playerXP, playerLevel }: PaywallProps) {
           className={styles.teacherSection}
           aria-labelledby="teacher-heading"
         >
-          <div className={`${styles.container} ${styles.teacherGrid}`}>
-            <div>
+          <div className={styles.container}>
+            <div className={styles.sectionHeading}>
               <p className={styles.eyebrow}>For teachers</p>
               <h2 id="teacher-heading">
-                Students who want to do the homework.
+                See who’s stuck before they give up.
               </h2>
-              <p className={styles.sectionDescription}>
-                A story gives students a reason to keep going. Your dashboard
-                shows who’s moving and who needs you, before they give up.
+              <p>
+                Students play at their own pace. Your class dashboard shows
+                where each one is and who needs you right now. Creating a class
+                costs nothing.
               </p>
-              <ol className={styles.teacherSteps}>
+            </div>
+
+            <h3 className={styles.blockTitle}>How it works</h3>
+            <ol className={styles.classFlow}>
+              {CLASS_FLOW.map(({ icon: Icon, who, title, text }, index) => (
+                <li key={title}>
+                  <div className={styles.flowTop}>
+                    <span className={styles.featureIcon}>
+                      <Icon size={20} aria-hidden="true" />
+                    </span>
+                    <span className={styles.flowWho}>
+                      {index + 1} · {who}
+                    </span>
+                  </div>
+                  <h4>{title}</h4>
+                  <p>{text}</p>
+                </li>
+              ))}
+            </ol>
+
+            <div className={styles.teacherGrid}>
+              <div className={styles.dashboardPreview}>
+                <div className={styles.dashboardHeader}>
+                  <span className={styles.featureIcon}>
+                    <GraduationCap size={22} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h4>Intro to Computer Science</h4>
+                    <p>Form 3 · Class dashboard</p>
+                  </div>
+                  <span className={styles.exampleBadge}>Example</span>
+                </div>
+                <div className={styles.dashboardStats}>
+                  <div>
+                    <strong>5</strong>
+                    <span>Students</span>
+                  </div>
+                  <div>
+                    <strong>3</strong>
+                    <span>Active this week</span>
+                  </div>
+                  <div data-alert="true">
+                    <strong>1</strong>
+                    <span>Need help now</span>
+                  </div>
+                </div>
+                <table className={styles.roster}>
+                  <caption className={styles.visuallyHidden}>
+                    Illustrative class progress, not real student data
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Student</th>
+                      <th scope="col">Now on</th>
+                      <th scope="col">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {roster.map((row) => (
+                      <tr key={row.name} data-status={row.kind}>
+                        <td>
+                          <div className={styles.student}>
+                            <span className={styles.avatar} aria-hidden="true">
+                              {row.initials}
+                            </span>
+                            <div>
+                              <strong>{row.name}</strong>
+                              <span>
+                                {row.language} · {row.done} chapters
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={styles.nowOn}>{row.nowOn}</span>
+                          <span className={styles.seen}>{row.seen}</span>
+                        </td>
+                        <td>
+                          <span className={styles.status} data-status={row.kind}>
+                            {row.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className={styles.teacherInsight}>
+                  <MessageCircle size={18} aria-hidden="true" />
+                  <p>
+                    <strong>Diego has failed Ch 2 · step 3 seven times.</strong>
+                    <br />
+                    Tap his name to see his tries and the hints he used.
+                  </p>
+                </div>
+                <p className={styles.dashboardNote}>
+                  Illustrative dashboard, not real students.
+                </p>
+              </div>
+
+              <div>
+                <h3 className={styles.blockTitle}>
+                  One clear status for every student
+                </h3>
+                <dl className={styles.statusLegend}>
+                  {STATUS_RULES.map((item) => (
+                    <div key={item.kind}>
+                      <dt>
+                        <span className={styles.status} data-status={item.kind}>
+                          {item.label}
+                        </span>
+                      </dt>
+                      <dd>{item.rule}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className={styles.legendMore}>
+                  Tap any student for their pass rate, hints used, game overs,
+                  and 14 days of activity. See the class chapter by chapter,
+                  and export everything to CSV.
+                </p>
+              </div>
+            </div>
+
+            <div className={`${styles.fourColumns} ${styles.teacherBenefits}`}>
+              {TEACHER_BENEFITS.map(({ icon: Icon, title, text }) => (
+                <article className={styles.feature} key={title}>
+                  <span className={styles.featureIcon}>
+                    <Icon size={22} aria-hidden="true" />
+                  </span>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </article>
+              ))}
+            </div>
+
+            <div className={styles.coTeach}>
+              <div className={styles.coTeachIntro}>
+                <span className={styles.featureIcon}>
+                  <Users size={22} aria-hidden="true" />
+                </span>
+                <h3>Teach together. Add up to 3 co-teachers.</h3>
+                <p>
+                  Co-teachers see the same dashboard you do. You keep the class
+                  settings: its name, the join code, removing students, and
+                  deleting the class.
+                </p>
+              </div>
+              <ol className={styles.coTeachSteps}>
                 <li>
                   <span>1</span>
-                  <div>
-                    <h3>Create your class</h3>
-                    <p>Set up a class for each group or period.</p>
-                  </div>
+                  <p>
+                    Open your class, choose <strong>Co-teachers</strong>, and
+                    enter a colleague’s email. You get an invite link to send
+                    them by WhatsApp, text, or email.
+                  </p>
                 </li>
                 <li>
                   <span>2</span>
-                  <div>
-                    <h3>Share a simple join code</h3>
-                    <p>Students join and choose Go, Python, JavaScript, or Rust.</p>
-                  </div>
+                  <p>
+                    They open the link, sign in with that Google account, and
+                    set up a teacher account if they’re new.
+                  </p>
                 </li>
                 <li>
                   <span>3</span>
-                  <div>
-                    <h3>See where to step in</h3>
-                    <p>
-                      Follow progress, repeated attempts, and completed
-                      chapters.
-                    </p>
-                  </div>
+                  <p>
+                    They accept, and the class shows under{" "}
+                    <strong>Shared with you</strong>.
+                  </p>
                 </li>
               </ol>
+            </div>
+
+            <div className={styles.privacyGrid}>
+              <div className={styles.privacyCard}>
+                <h3>
+                  <Eye size={20} aria-hidden="true" /> What teachers see
+                </h3>
+                <ul>
+                  {TEACHERS_SEE.map((item) => (
+                    <li key={item}>
+                      <Check size={16} aria-hidden="true" /> {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className={styles.privacyCard} data-private="true">
+                <h3>
+                  <EyeOff size={20} aria-hidden="true" /> What stays private
+                </h3>
+                <ul>
+                  {STAYS_PRIVATE.map((item) => (
+                    <li key={item}>
+                      <X size={16} aria-hidden="true" /> {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className={styles.teacherCta}>
               <Link
                 href="/teach"
                 className={styles.button}
@@ -597,88 +894,47 @@ export function Paywall({ pitch, playerXP, playerLevel }: PaywallProps) {
               >
                 Set up your class <ArrowRight size={18} aria-hidden="true" />
               </Link>
-              <p className={styles.teacherFootnote}>
-                Already have a class code?{" "}
-                <Link
-                  href="/join"
-                  onClick={() => trackLandingCta("join", "teachers")}
-                >
-                  Join your class
-                </Link>
+              <p>
+                Sign in with your school Google account. Takes about a minute.
               </p>
             </div>
-            <div className={styles.dashboardPreview}>
-              <div className={styles.dashboardHeader}>
-                <span className={styles.featureIcon}>
-                  <GraduationCap size={22} aria-hidden="true" />
-                </span>
-                <div>
-                  <h3>Intro to Computer Science</h3>
-                  <p>Period 3 · Class overview</p>
-                </div>
-                <span className={styles.exampleBadge}>Example</span>
-              </div>
-              <div className={styles.dashboardStats}>
-                <div>
-                  <strong>4</strong>
-                  <span>Students</span>
-                </div>
-                <div>
-                  <strong>2</strong>
-                  <span>Learning</span>
-                </div>
-                <div>
-                  <strong>1</strong>
-                  <span>Needs help</span>
-                </div>
-              </div>
-              <table className={styles.roster}>
-                <caption className={styles.visuallyHidden}>
-                  Illustrative class progress, not real student data
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Student</th>
-                    <th scope="col">Chapters done</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {roster.map((row) => (
-                    <tr key={row.name}>
-                      <td>
-                        <div className={styles.student}>
-                          <span className={styles.avatar} aria-hidden="true">
-                            {row.initials}
-                          </span>
-                          <div>
-                            <strong>{row.name}</strong>
-                            <span>{row.language}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td>{row.progress}</td>
-                      <td>
-                        <span className={styles.status} data-status={row.kind}>
-                          {row.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className={styles.teacherInsight}>
-                <MessageCircle size={18} aria-hidden="true" />
-                <p>
-                  <strong>A little help can go a long way.</strong>
-                  <br />
-                  Diego has tried the same step 7 times.
-                </p>
-              </div>
-              <p className={styles.dashboardNote}>
-                Illustrative dashboard · Chapters count what’s playable today in
-                each language · Students’ code and chats stay private.
+          </div>
+        </section>
+
+        <section
+          className={`${styles.section} ${styles.container}`}
+          aria-labelledby="students-heading"
+        >
+          <div className={styles.studentGrid}>
+            <div>
+              <p className={styles.eyebrow}>For students in a class</p>
+              <h2 id="students-heading">
+                Got a class code? Your teacher has your back.
+              </h2>
+              <ul className={styles.checkList}>
+                {STUDENT_PERKS.map((perk) => (
+                  <li key={perk}>
+                    <Check size={18} aria-hidden="true" /> {perk}
+                  </li>
+                ))}
+              </ul>
+              <Link
+                href="/join"
+                className={styles.button}
+                onClick={() => trackLandingCta("join", "students")}
+              >
+                Join your class <ArrowRight size={18} aria-hidden="true" />
+              </Link>
+            </div>
+            <div className={styles.joinPreview} aria-hidden="true">
+              <p className={styles.joinLabel}>YOU’RE JOINING</p>
+              <p className={styles.joinClass}>INTRO TO COMPUTER SCIENCE</p>
+              <p className={styles.joinTeacher}>taught by Ms. Banda</p>
+              <p className={styles.joinShare}>
+                your teacher sees your chapter, step, tries and hints. your
+                code and chats with maya stay private. leave any time.
               </p>
+              <span className={styles.joinButton}>JOIN CLASS</span>
             </div>
           </div>
         </section>
@@ -740,9 +996,21 @@ export function Paywall({ pitch, playerXP, playerLevel }: PaywallProps) {
             <details>
               <summary>How do I use SIGNAL with a class?</summary>
               <p>
-                Open the teacher console, create a class, and share its join
-                code. Students sign in with Google, and you can follow their
-                progress from your dashboard.
+                Sign in at /teach with your school Google account and create a
+                class. It costs nothing. Share the 6-letter join code or invite
+                link. Students sign in with Google, enter the code, and appear
+                on your dashboard with a status, the step they’re on, and when
+                they last played. You never see their code or their chats with
+                Maya.
+              </p>
+            </details>
+            <details>
+              <summary>Can I share a class with another teacher?</summary>
+              <p>
+                Yes, with up to 3 co-teachers. Open the class, choose Co-teachers,
+                and invite a colleague by email. Send them the invite link; they
+                sign in with that Google account, accept, and the class shows under “Shared
+                with you” with the same dashboard. You keep the class settings.
               </p>
             </details>
           </div>

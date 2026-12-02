@@ -32,6 +32,7 @@
 .page h1,
 .page h2,
 .page h3,
+.page h4,
 .page p {
   margin: 0;
 }
@@ -205,52 +206,9 @@
 }
 .teacherGrid {
   display: grid;
-  grid-template-columns: 0.9fr 1.1fr;
+  grid-template-columns: 1.05fr 0.95fr;
   gap: 80px;
   align-items: center;
-}
-.teacherSteps {
-  list-style: none;
-  padding: 0;
-  margin: 28px 0;
-  display: grid;
-  gap: 19px;
-}
-.teacherSteps li {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-}
-.teacherSteps li > span {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid var(--lp-border);
-  border-radius: 50%;
-  color: var(--lp-accent);
-  background: var(--lp-paper);
-  font-size: 13px;
-  font-weight: 700;
-}
-.teacherSteps h3 {
-  font-size: 16px;
-}
-.teacherSteps p {
-  color: var(--lp-muted);
-  font-size: 14px;
-  margin-top: 3px;
-}
-.teacherFootnote {
-  margin-top: 16px !important;
-  color: var(--lp-muted);
-  font-size: 13px;
-}
-.teacherFootnote a {
-  color: var(--lp-accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .dashboardPreview {
   min-width: 0;
@@ -266,7 +224,7 @@
   align-items: center;
   border-bottom: 1px solid var(--lp-border);
 }
-.dashboardHeader h3 {
+.dashboardHeader h4 {
   font-size: 15px;
 }
 .dashboardHeader p {
@@ -734,9 +692,6 @@
   .teacherGrid {
     grid-template-columns: 1fr;
   }
-  .teacherGrid > div:first-child {
-    max-width: 560px;
-  }
   .dashboardPreview {
     max-width: 620px;
   }
@@ -811,9 +766,6 @@
   .feature p {
     font-size: 16px;
   }
-  .teacherSteps p {
-    font-size: 14px;
-  }
   .teacherGrid {
     gap: 32px;
   }
@@ -824,7 +776,7 @@
   .dashboardHeader .featureIcon {
     display: none;
   }
-  .dashboardHeader h3 {
+  .dashboardHeader h4 {
     font-size: 14px;
   }
   .exampleBadge {
@@ -1530,5 +1482,445 @@
   }
   .finalCta {
     padding-block: 64px;
+  }
+}
+
+/* ── Two audiences, two doors ── */
+.audienceStrip {
+  border-bottom: 1px solid var(--lp-border);
+}
+.audienceGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding-block: 24px;
+}
+.audienceCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px 22px;
+  border: 1px solid var(--lp-border);
+  border-radius: 10px;
+  color: var(--lp-ink);
+  transition: border-color 150ms, background 150ms;
+}
+.audienceCard:hover {
+  border-color: var(--lp-accent);
+  background: var(--lp-soft);
+}
+.audienceLabel {
+  color: var(--lp-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+}
+.audienceCard strong {
+  font-size: 19px;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
+}
+.audienceAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--lp-accent);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* ── Classrooms: how it works, the dashboard, co-teaching, privacy ── */
+.blockTitle {
+  margin-bottom: 18px !important;
+  font-size: 19px;
+}
+.classFlow {
+  list-style: none;
+  margin: 0 0 64px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+.classFlow li {
+  padding: 20px;
+  background: var(--lp-paper);
+  border: 1px solid var(--lp-border);
+  border-radius: 10px;
+}
+.flowTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.flowTop .featureIcon {
+  width: 40px;
+  height: 40px;
+}
+.flowWho {
+  color: var(--lp-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.dashboardHeader h4,
+.classFlow h4 {
+  font-weight: 700;
+}
+.classFlow h4 {
+  font-size: 17px;
+  line-height: 1.35;
+}
+.classFlow p {
+  margin-top: 6px;
+  color: var(--lp-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.dashboardStats div[data-alert="true"] strong {
+  color: var(--lp-warning);
+}
+.roster tr[data-status="stuck"] td {
+  background: var(--lp-warning-bg);
+}
+.nowOn {
+  display: block;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.seen {
+  display: block;
+  font-size: 11px;
+  color: var(--lp-muted);
+  white-space: nowrap;
+}
+.status[data-status="stuck"] {
+  color: var(--lp-warning);
+  background: var(--lp-warning-bg);
+  border: 1px solid #f0c48f;
+}
+.status[data-status="idle"] {
+  color: #5b4a8a;
+  background: #efebfa;
+}
+.status[data-status="new"] {
+  color: var(--lp-muted);
+  background: var(--lp-paper);
+  border: 1px dashed var(--lp-border);
+}
+.status[data-status="done"] {
+  color: var(--lp-paper);
+  background: var(--lp-accent);
+}
+.statusLegend {
+  margin: 0;
+  display: grid;
+  border-top: 1px solid var(--lp-border);
+}
+.statusLegend > div {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 14px;
+  align-items: baseline;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--lp-border);
+}
+.statusLegend dt {
+  margin: 0;
+}
+.statusLegend dd {
+  margin: 0;
+  color: var(--lp-muted);
+  font-size: 15px;
+}
+.legendMore {
+  margin-top: 18px !important;
+  color: var(--lp-muted);
+  font-size: 15px;
+}
+.teacherBenefits {
+  margin-top: 72px;
+}
+.coTeach {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 48px;
+  align-items: center;
+  margin-top: 72px;
+  padding: 32px;
+  background: var(--lp-paper);
+  border: 1px solid var(--lp-border);
+  border-radius: 12px;
+}
+.coTeachIntro h3 {
+  margin: 16px 0 10px;
+  font-size: 22px;
+  text-wrap: balance;
+}
+.coTeachIntro p {
+  color: var(--lp-muted);
+  font-size: 15px;
+}
+.coTeachSteps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.coTeachSteps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.coTeachSteps li > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 1px solid var(--lp-border);
+  border-radius: 50%;
+  color: var(--lp-accent);
+  background: var(--lp-soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+.coTeachSteps p {
+  font-size: 15px;
+  padding-top: 2px;
+}
+.privacyGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 24px;
+}
+.privacyCard {
+  padding: 24px;
+  background: var(--lp-paper);
+  border: 1px solid var(--lp-border);
+  border-radius: 10px;
+}
+.privacyCard h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  margin-bottom: 14px;
+}
+.privacyCard h3 svg {
+  color: var(--lp-accent);
+}
+.privacyCard ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+}
+.privacyCard li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.privacyCard li svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+  color: var(--lp-accent);
+}
+.privacyCard[data-private="true"] li svg,
+.privacyCard[data-private="true"] h3 svg {
+  color: var(--lp-muted);
+}
+.teacherCta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 40px;
+}
+.teacherCta p {
+  color: var(--lp-muted);
+  font-size: 14px;
+}
+
+/* ── Students in a class ── */
+.studentGrid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 64px;
+  align-items: center;
+}
+.studentGrid .checkList {
+  font-size: 16px;
+}
+.joinPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 32px 28px;
+  background: var(--lp-night);
+  color: #d7e8cf;
+  font-family: var(--font-mono);
+  text-align: center;
+  border: 1px solid #1d3a31;
+}
+.joinLabel {
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: #6f8a80;
+}
+.joinClass {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #6effa0;
+}
+.joinTeacher {
+  font-size: 12px;
+  color: #8fa89e;
+}
+.joinShare {
+  margin-top: 8px !important;
+  padding-left: 10px;
+  border-left: 2px solid #4ea6ff;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.joinButton {
+  margin-top: 8px;
+  padding: 12px;
+  border: 2px solid #6effa0;
+  color: #6effa0;
+  font-size: 12px;
+  letter-spacing: 4px;
+}
+
+@media (max-width: 1100px) {
+  .classFlow {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 820px) {
+  .audienceGrid,
+  .coTeach,
+  .studentGrid {
+    grid-template-columns: 1fr;
+  }
+  .coTeach {
+    gap: 24px;
+    padding: 24px;
+  }
+  .studentGrid {
+    gap: 36px;
+  }
+  .classFlow {
+    margin-bottom: 48px;
+  }
+  .teacherBenefits,
+  .coTeach {
+    margin-top: 56px;
+  }
+}
+@media (max-width: 540px) {
+  .audienceGrid {
+    gap: 10px;
+    padding-block: 16px;
+  }
+  .audienceCard {
+    padding: 16px;
+  }
+  .audienceCard strong {
+    font-size: 17px;
+  }
+  .classFlow {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .classFlow li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+    padding: 16px;
+  }
+  .flowTop {
+    grid-row: span 2;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    width: 76px;
+    margin: 0;
+  }
+  .flowWho {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .classFlow p {
+    margin-top: 2px;
+  }
+  .nowOn {
+    font-size: 12px;
+  }
+  .statusLegend > div {
+    grid-template-columns: 96px 1fr;
+    gap: 10px;
+  }
+  .statusLegend dd,
+  .legendMore,
+  .coTeachSteps p,
+  .privacyCard ul {
+    font-size: 14px;
+  }
+  .teacherBenefits,
+  .coTeach {
+    margin-top: 44px;
+  }
+  /* Benefits as compact rows: icon beside the text, not above it. */
+  .teacherBenefits {
+    gap: 18px;
+  }
+  .teacherBenefits .feature {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 14px;
+    padding-bottom: 18px;
+  }
+  .teacherBenefits .featureIcon {
+    grid-row: span 2;
+  }
+  .teacherBenefits .feature h3 {
+    margin: 0 0 4px;
+    font-size: 17px;
+  }
+  .teacherBenefits .feature p {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .coTeach {
+    padding: 20px;
+  }
+  .coTeachIntro h3 {
+    font-size: 19px;
+  }
+  .privacyGrid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .privacyCard {
+    padding: 18px;
+  }
+  .teacherCta .button {
+    width: 100%;
+  }
+  .joinPreview {
+    padding: 24px 18px;
   }
 }

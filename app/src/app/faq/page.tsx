@@ -71,11 +71,15 @@ function faqs(): FAQItem[] {
     },
     {
       q: "Can I use SIGNAL with my class?",
-      a: "Yes. Sign in at /teach and create a teacher account with your name and school. Then create a class for each period or group. Each class gets its own 6-letter join code and invite link. Students open the link or enter the code at /join, sign in with their own Google account, and appear on your roster.",
+      a: "Yes, and creating a class costs nothing. Sign in at /teach with your school Google account and set up a teacher account with your name and school. Create a class for each period or group. Each class gets a 6-letter join code, an invite link, and a full-screen projector view. Students open the link or enter the code at /join, sign in with their own Google account, pick Go, Python, JavaScript, or Rust, and appear on your dashboard. It refreshes every minute and works on a phone.",
     },
     {
       q: "What can teachers see?",
-      a: "For each student: chapters cleared, the step they're on, when they last played, XP, and a timeline of passed and failed tries, hints, and game overs. Students who fail the same step 5 or more times are flagged as stuck, and you can export the roster as a CSV. Teachers can't see students' code or their chats with Maya, and can't change anyone's progress. Students can leave a class at any time.",
+      a: "For each student: a status, the chapter and step they're on, chapters cleared, when they last played, 14 days of activity, and (tap their name) pass rate, hints used, and game overs. Statuses: Not started, Active, Stuck (5 or more failed tries on the same step), Idle (nothing for 7 days), and Finished. You also see the class's progress chapter by chapter, and you can export the roster as a CSV. Teachers can't see students' code or their chats with Maya, and can't change anyone's progress. Students see who teaches a class before they join, and can leave at any time.",
+    },
+    {
+      q: "Can I share a class with another teacher?",
+      a: "Yes. A class can have up to 3 co-teachers. Open the class, choose Co-teachers, and invite a colleague by email. You get an invite link to send them. They open it and sign in with that Google account, set up a teacher account if they don't have one, and accept the invite. The class then shows under \"Shared with you\" with the same dashboard you see. The teacher who created the class keeps its settings: the name, the join code, removing students, and deleting the class.",
     },
     {
       q: "Do teachers and students need separate accounts?",

@@ -1,17 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
-import { ChevronsUpDown, GraduationCap, LogOut, Menu, Plus, UserRound } from "lucide-react";
+import { ChevronsUpDown, GraduationCap, LogOut, Menu, Plus, UserRound, UsersRound } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import {
+  acceptInvite,
   ClassroomError,
   countStudents,
   createClassroom,
+  deleteInvite,
+  listReceivedInvites,
   listTeachingClassrooms,
+  previewInvite,
   updateTeacherAccount,
 } from "@/lib/classroom/api";
-import type { Classroom, TeacherAccount } from "@/types/classroom";
+import type { Classroom, ReceivedCoTeacherInvite, TeacherAccount } from "@/types/classroom";
 import { Button } from "@/components/teacher-ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/teacher-ui/card";
 import { cn } from "@/components/teacher-ui/cn";
@@ -20,14 +25,20 @@ import { Avatar, Skeleton } from "@/components/teacher-ui/misc";
 import { Dialog, DropdownMenu, Sheet } from "@/components/teacher-ui/overlay";
 import { Logo } from "./brand";
 import { ClassPage } from "./ClassPage";
+import { InviteLinkNotice, ReceivedInvites, type InviteLinkState } from "./CoTeacherInvites";
 import { sentence } from "./status";
 
-export function TeacherDashboard({ user, account, onAccountChange }: {
+export function TeacherDashboard({ user, account, onAccountChange, inviteId }: {
   user: User;
   account: TeacherAccount;
   onAccountChange: (account: TeacherAccount) => void;
+  /** Arrived through a co-teacher invite link (/teach/invite/<id>). */
+  inviteId?: string;
 }) {
   const { signOut } = useAuth();
+  const router = useRouter();
+  const [received, setReceived] = useState<ReceivedCoTeacherInvite[]>([]);
+  const [linkState, setLinkState] = useState<InviteLinkState | null>(null);
   const [classes, setClasses] = useState<Classroom[] | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -59,17 +70,86 @@ export function TeacherDashboard({ user, account, onAccountChange }: {
     void load();
   }, [load]);
 
+  // Invitations addressed to this teacher's email. If they came through an
+  // invite link that isn't among them, explain why (wrong account, expired…).
+  useEffect(() => {
+    let live = true;
+    listReceivedInvites()
+      .then(async (list) => {
+        if (!live) return;
+        setReceived(list);
+        if (inviteId && !list.some((i) => i.id === inviteId)) {
+          const preview = await previewInvite(inviteId);
+          if (live) setLinkState(preview ?? "gone");
+        }
+      })
+      .catch(() => {
+        // Invitations are additive; the classes still load without them.
+      });
+    return () => {
+      live = false;
+    };
+  }, [inviteId]);
+
+  /** Leave /teach/invite/<id> once it's been dealt with, so a reload doesn't re-ask. */
+  const clearInviteUrl = useCallback(() => {
+    if (inviteId) router.replace("/teach");
+  }, [inviteId, router]);
+
+  const acceptReceived = useCallback(
+    async (invite: ReceivedCoTeacherInvite) => {
+      const classroomId = await acceptInvite(invite.id);
+      setReceived((cur) => cur.filter((i) => i.id !== invite.id));
+      await load();
+      setSelectedId(classroomId);
+      clearInviteUrl();
+    },
+    [load, clearInviteUrl],
+  );
+
+  const declineReceived = useCallback(
+    async (invite: ReceivedCoTeacherInvite) => {
+      await deleteInvite(invite.id);
+      setReceived((cur) => cur.filter((i) => i.id !== invite.id));
+      clearInviteUrl();
+    },
+    [clearInviteUrl],
+  );
+
   const onStudentCount = useCallback((classroomId: string, n: number) => {
     setCounts((cur) => (cur[classroomId] === n ? cur : { ...cur, [classroomId]: n }));
   }, []);
 
   const selected = classes?.find((c) => c.id === selectedId) ?? null;
+  const owned = (classes ?? []).filter((c) => c.role === "owner");
+  const shared = (classes ?? []).filter((c) => c.role === "co_teacher");
+
+  const classButton = (c: Classroom) => (
+    <button
+      key={c.id}
+      type="button"
+      onClick={() => { setSelectedId(c.id); setNavOpen(false); }}
+      title={c.role === "co_teacher" ? `Shared by ${c.ownerName}` : undefined}
+      className={cn(
+        "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-tc-accent",
+        c.id === selectedId && "bg-tc-accent font-medium",
+      )}
+    >
+      {c.role === "co_teacher" ? (
+        <UsersRound className="size-4 shrink-0 text-tc-muted-foreground" />
+      ) : (
+        <GraduationCap className="size-4 shrink-0 text-tc-muted-foreground" />
+      )}
+      <span className="flex-1 truncate">{c.name}</span>
+      <span className="text-xs tabular-nums text-tc-muted-foreground">{counts[c.id] ?? 0}</span>
+    </button>
+  );
 
   const sidebar = (
     <div className="flex h-full flex-col gap-2 p-2">
       <div className="p-2"><Logo /></div>
       <div className="flex items-center justify-between px-2 pt-2">
-        <span className="text-xs font-medium text-tc-muted-foreground">Classes</span>
+        <span className="text-xs font-medium text-tc-muted-foreground">Your classes</span>
         <Button variant="ghost" size="icon-sm" aria-label="New class" title="New class" onClick={() => { setNavOpen(false); setCreating(true); }}>
           <Plus />
         </Button>
@@ -80,24 +160,17 @@ export function TeacherDashboard({ user, account, onAccountChange }: {
             <Skeleton className="h-8" />
             <Skeleton className="h-8" />
           </>
-        ) : classes.length === 0 ? (
-          <p className="px-2 py-1.5 text-sm text-tc-muted-foreground">No classes yet</p>
         ) : (
-          classes.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => { setSelectedId(c.id); setNavOpen(false); }}
-              className={cn(
-                "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-tc-accent",
-                c.id === selectedId && "bg-tc-accent font-medium",
-              )}
-            >
-              <GraduationCap className="size-4 shrink-0 text-tc-muted-foreground" />
-              <span className="flex-1 truncate">{c.name}</span>
-              <span className="text-xs tabular-nums text-tc-muted-foreground">{counts[c.id] ?? 0}</span>
-            </button>
-          ))
+          <>
+            {owned.length === 0 && <p className="px-2 py-1.5 text-sm text-tc-muted-foreground">No classes yet</p>}
+            {owned.map(classButton)}
+            {shared.length > 0 && (
+              <>
+                <span className="px-2 pt-4 pb-1 text-xs font-medium text-tc-muted-foreground">Shared with you</span>
+                {shared.map(classButton)}
+              </>
+            )}
+          </>
         )}
       </nav>
       <DropdownMenu
@@ -148,8 +221,20 @@ export function TeacherDashboard({ user, account, onAccountChange }: {
           </nav>
         </header>
 
-        <main className="flex-1 p-4 md:p-6">
-          {error && <p className="mb-4 text-sm text-tc-destructive">{error}</p>}
+        <main className="flex flex-1 flex-col gap-4 p-4 md:gap-6 md:p-6">
+          {linkState && (
+            <InviteLinkNotice
+              state={linkState}
+              email={user.email ?? ""}
+              onSwitchAccount={() => void signOut()}
+              onDismiss={() => {
+                setLinkState(null);
+                clearInviteUrl();
+              }}
+            />
+          )}
+          <ReceivedInvites invites={received} highlightId={inviteId} onAccept={acceptReceived} onDecline={declineReceived} />
+          {error && <p className="text-sm text-tc-destructive">{error}</p>}
           {classes === null ? (
             <div className="grid gap-4 md:grid-cols-4">
               {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}
@@ -158,6 +243,7 @@ export function TeacherDashboard({ user, account, onAccountChange }: {
             <ClassPage
               key={selected.id}
               classroom={selected}
+              userId={user.id}
               onChanged={(next) => setClasses((cur) => (cur ?? []).map((c) => (c.id === next.id ? next : c)))}
               onDeleted={() => {
                 setClasses((cur) => (cur ?? []).filter((c) => c.id !== selected.id));
@@ -167,7 +253,7 @@ export function TeacherDashboard({ user, account, onAccountChange }: {
               onStudentCount={onStudentCount}
             />
           ) : (
-            <GettingStarted name={account.fullName} onCreate={() => setCreating(true)} />
+            <GettingStarted name={account.fullName} onCreate={() => setCreating(true)} hasInvites={received.length > 0} />
           )}
         </main>
       </div>
@@ -197,17 +283,22 @@ export function TeacherDashboard({ user, account, onAccountChange }: {
   );
 }
 
-function GettingStarted({ name, onCreate }: { name: string; onCreate: () => void }) {
+function GettingStarted({ name, onCreate, hasInvites }: { name: string; onCreate: () => void; hasInvites: boolean }) {
   const steps: [string, string][] = [
     ["Create a class", "Name it after the period or group. Make as many as you need."],
     ["Invite students", "Share the join link or 6-character code. Students sign in with their own Google accounts."],
     ["Track progress", "See who's playing, which step each student is on, and who's stuck."],
+    ["Bring in co-teachers (optional)", "Share a class with up to 3 colleagues from its Co-teachers button. They see the same dashboard."],
   ];
   return (
     <Card className="mx-auto max-w-2xl">
       <CardHeader>
         <CardTitle className="text-xl">Welcome, {name.split(" ")[0]}</CardTitle>
-        <CardDescription>Set up your first class in under a minute.</CardDescription>
+        <CardDescription>
+          {hasInvites
+            ? "Accept an invitation above to co-teach a colleague's class, or set up your own in under a minute."
+            : "Set up your first class in under a minute. Co-teaching with a colleague? Ask them to invite this Google account — the class shows up here."}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         <ol className="flex flex-col gap-4">

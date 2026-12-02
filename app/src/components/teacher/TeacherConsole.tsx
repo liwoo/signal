@@ -27,18 +27,23 @@ type AccountState =
   | { kind: "ready"; account: TeacherAccount }
   | { kind: "error"; message: string };
 
-export function TeacherConsole() {
+/**
+ * `inviteId`: opened from a co-teacher invite link (/teach/invite/<id>). The
+ * same gates apply — sign in with the invited Google account, create a teacher
+ * account if needed — then the dashboard offers the invitation.
+ */
+export function TeacherConsole({ inviteId }: { inviteId?: string } = {}) {
   const { user, loading } = useAuth();
   // While the session resolves (and in the server-rendered HTML) show the
   // sign-in page, not a skeleton: it explains the console to visitors and
   // search engines without JavaScript.
-  if (loading) return <TeacherSignIn checking />;
-  if (!user) return <TeacherSignIn />;
+  if (loading) return <TeacherSignIn checking inviteId={inviteId} />;
+  if (!user) return <TeacherSignIn inviteId={inviteId} />;
   // Keyed so switching Google accounts never shows the previous account's state.
-  return <TeacherAccountGate key={user.id} user={user} />;
+  return <TeacherAccountGate key={user.id} user={user} inviteId={inviteId} />;
 }
 
-function TeacherAccountGate({ user }: { user: User }) {
+function TeacherAccountGate({ user, inviteId }: { user: User; inviteId?: string }) {
   const [state, setState] = useState<AccountState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -64,9 +69,16 @@ function TeacherAccountGate({ user }: { user: User }) {
         </div>
       );
     case "none":
-      return <TeacherOnboarding user={user} onCreated={(account) => setState({ kind: "ready", account })} />;
+      return <TeacherOnboarding user={user} invited={Boolean(inviteId)} onCreated={(account) => setState({ kind: "ready", account })} />;
     case "ready":
-      return <TeacherDashboard user={user} account={state.account} onAccountChange={(account) => setState({ kind: "ready", account })} />;
+      return (
+        <TeacherDashboard
+          user={user}
+          account={state.account}
+          inviteId={inviteId}
+          onAccountChange={(account) => setState({ kind: "ready", account })}
+        />
+      );
   }
 }
 

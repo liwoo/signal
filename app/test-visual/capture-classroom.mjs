@@ -64,6 +64,19 @@ function json(route, body, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
 
+// Co-teaching fixtures: Ms Okafor co-teaches Mr Haddad's class, has a pending
+// invitation from Mrs Banda, and has invited Mr Phiri to her Period 3 class.
+const SHARED_CLASS = { id: "c-3", teacher_id: "t-9", name: "Year 10 Computing", join_code: "HB4N7T", joining_open: true, created_at: ago(60 * D) };
+const INVITED_CLASS = { id: "c-4", teacher_id: "t-8", name: "Grade 11 Python", join_code: "M3PZ8K", joining_open: true, created_at: ago(5 * D) };
+const RECEIVED_INVITE = { invite_id: "inv-2", classroom_id: "c-4", classroom_name: INVITED_CLASS.name, owner_name: "Mrs. Chisomo Banda", owner_school: "Lincoln High School", student_count: 27, expires_at: new Date(NOW + 12 * D * 60_000).toISOString() };
+const coTeacherState = { accepted: false, sent: [{ id: "inv-1", email: "c.phiri@lincoln.edu", created_at: ago(2 * D), expires_at: new Date(NOW + 12 * D * 60_000).toISOString() }] };
+const teacherEntry = (id, full_name, email, is_owner, added) => ({ teacher_id: id, full_name, school: "Lincoln High School", email, avatar_url: null, is_owner, added_at: ago(added) });
+const CLASS_TEACHERS = {
+  "c-1": [teacherEntry("t-1", "Ms. Adaeze Okafor", "ms.okafor@lincoln.edu", true, 14 * D), teacherEntry("t-7", "Mr. Daniel Mwale", "d.mwale@lincoln.edu", false, 6 * D)],
+  "c-3": [teacherEntry("t-9", "Mr. Haddad", "haddad@lincoln.edu", true, 60 * D), teacherEntry("t-1", "Ms. Adaeze Okafor", "ms.okafor@lincoln.edu", false, 20 * D)],
+  "c-4": [teacherEntry("t-8", "Mrs. Chisomo Banda", "c.banda@lincoln.edu", true, 5 * D), teacherEntry("t-1", "Ms. Adaeze Okafor", "ms.okafor@lincoln.edu", false, 0)],
+};
+
 const TEACHER_ROW = { id: TEACHER.id, full_name: "Ms. Adaeze Okafor", school: "Lincoln High School", verified: false, created_at: ago(20 * D) };
 
 async function fakeSupabase(page, user, { teacherAccount = null } = {}) {
@@ -83,7 +96,7 @@ async function fakeSupabase(page, user, { teacherAccount = null } = {}) {
         const wantsObject = (req.headers()["accept"] ?? "").includes("vnd.pgrst.object");
         return json(route, wantsObject ? row : [row], 201);
       }
-      if (url.searchParams.get("id")?.startsWith("in.")) return json(route, [{ id: "t-9", full_name: "Mr. Haddad", school: "Lincoln High School" }]);
+      if (url.searchParams.get("id")?.startsWith("in.")) return json(route, [{ id: "t-9", full_name: "Mr. Haddad", school: "Lincoln High School" }, { id: "t-8", full_name: "Mrs. Chisomo Banda", school: "Lincoln High School" }]);
       // .maybeSingle() may ask for an object (vnd.pgrst.object) or a plain array.
       const wantsObject = (req.headers()["accept"] ?? "").includes("vnd.pgrst.object");
       if (wantsObject) {
@@ -92,6 +105,30 @@ async function fakeSupabase(page, user, { teacherAccount = null } = {}) {
       return json(route, teacherAccount ? [teacherAccount] : []);
     }
     if (p === "/rest/v1/classrooms") return json(route, CLASSES);
+    if (p === "/rest/v1/classroom_co_teachers") {
+      if (req.method() === "DELETE") return route.fulfill({ status: 204, body: "" });
+      const rows = [{ added_at: ago(20 * D), classrooms: SHARED_CLASS }];
+      if (coTeacherState.accepted) rows.push({ added_at: ago(0), classrooms: INVITED_CLASS });
+      return json(route, rows);
+    }
+    if (p === "/rest/v1/co_teacher_invites") {
+      if (req.method() === "DELETE") return route.fulfill({ status: 204, body: "" });
+      return json(route, url.searchParams.get("classroom_id") === "eq.c-1" ? coTeacherState.sent : []);
+    }
+    if (p === "/rest/v1/rpc/classroom_teachers") return json(route, CLASS_TEACHERS[JSON.parse(req.postData() ?? "{}").cid] ?? []);
+    if (p === "/rest/v1/rpc/invite_co_teacher") {
+      const { invitee_email } = JSON.parse(req.postData() ?? "{}");
+      coTeacherState.sent = [...coTeacherState.sent, { id: "inv-new", email: invitee_email.toLowerCase(), created_at: ago(0), expires_at: new Date(NOW + 14 * D * 60_000).toISOString() }];
+      return json(route, "inv-new");
+    }
+    if (p === "/rest/v1/rpc/my_co_teacher_invites") return json(route, coTeacherState.accepted ? [] : [RECEIVED_INVITE]);
+    if (p === "/rest/v1/rpc/co_teacher_invite_preview") {
+      return json(route, [{ classroom_name: "Grade 12 Robotics", owner_name: "Mr. Haddad", invited_email_hint: "a•••@gmail.com", for_you: false, expired: false, already_teaching: false }]);
+    }
+    if (p === "/rest/v1/rpc/accept_co_teacher_invite") {
+      coTeacherState.accepted = true;
+      return json(route, "c-4");
+    }
     if (p === "/rest/v1/classroom_members") {
       if (sel === "classroom_id") return json(route, [...STUDENTS.map(() => ({ classroom_id: "c-1" })), ...Array(5).fill({ classroom_id: "c-2" })]);
       if (sel.startsWith("joined_at")) return json(route, [{ joined_at: ago(30 * D), classrooms: { id: "c-9", name: "Robotics elective", teacher_id: "t-9" } }]);
@@ -108,7 +145,7 @@ async function fakeSupabase(page, user, { teacherAccount = null } = {}) {
       return json(route, STUDENTS.flatMap((s) => s.events.map((e) => ({ user_id: s.id, ...e }))).sort((a, b) => b.created_at.localeCompare(a.created_at)));
     }
     if (p === "/rest/v1/rpc/classroom_preview") {
-      return json(route, [{ classroom_id: "c-1", name: CLASSES[0].name, teacher_name: "Ms. Adaeze Okafor", teacher_school: "Lincoln High School", joining_open: true, already_member: false, is_teacher: false, caller_is_teacher: false }]);
+      return json(route, [{ classroom_id: "c-1", name: CLASSES[0].name, teacher_name: "Ms. Adaeze Okafor", teacher_school: "Lincoln High School", co_teacher_names: ["Mr. Daniel Mwale"], joining_open: true, already_member: false, is_teacher: false, caller_is_teacher: false }]);
     }
     if (p === "/rest/v1/rpc/join_classroom") return json(route, "c-1");
     console.log("UNHANDLED", req.method(), p, sel);
@@ -141,8 +178,8 @@ async function newPage(viewport, user, opts = {}) {
   const page = await newPage({ width: 1280, height: 900 }, TEACHER, { teacherAccount: null });
   await page.goto(`${base}/teach`, { waitUntil: "networkidle" });
   await page.getByText("Create your teacher account").waitFor({ timeout: 20000 });
-  await page.getByLabel("School or organization").fill("Lincoln High School");
-  await page.getByRole("checkbox").check();
+  await page.getByLabel("School or organization", { exact: true }).fill("Lincoln High School");
+  for (const box of await page.getByRole("checkbox").all()) await box.check();
   await page.screenshot({ path: `${out}/teach-onboarding.png` });
   await page.getByRole("button", { name: "Create teacher account" }).click();
   await page.getByText("Diego Ramírez").waitFor({ timeout: 20000 });
@@ -177,6 +214,61 @@ async function newPage(viewport, user, opts = {}) {
   await page.screenshot({ path: `${out}/teach-invite.png` });
   await page.getByRole("button", { name: "Show on projector" }).click();
   await page.screenshot({ path: `${out}/teach-project.png` });
+}
+
+// Co-teaching: owner side — the Co-teachers dialog, inviting, sharing the link.
+{
+  const page = await newPage({ width: 1440, height: 1000 }, TEACHER, { teacherAccount: TEACHER_ROW });
+  await page.goto(`${base}/teach`, { waitUntil: "networkidle" });
+  await page.getByText("Diego Ramírez").waitFor({ timeout: 20000 });
+  await page.screenshot({ path: `${out}/coteach-dashboard-invitation.png` });
+  await page.getByRole("button", { name: "Co-teachers" }).first().click();
+  await page.getByText("Waiting to accept").waitFor();
+  await page.screenshot({ path: `${out}/coteach-owner-dialog.png` });
+  await page.getByLabel("Invite a co-teacher").fill("t.banda@lincoln.edu");
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await page.getByText("Invite ready for t.banda@lincoln.edu.").waitFor();
+  await page.screenshot({ path: `${out}/coteach-owner-invited.png` });
+  await page.keyboard.press("Escape");
+
+  // Co-teacher side: a class shared with you.
+  await page.getByRole("button", { name: /Year 10 Computing/ }).click();
+  await page.getByText("Shared by Mr. Haddad").waitFor();
+  await page.screenshot({ path: `${out}/coteach-shared-class.png` });
+  await page.getByRole("button", { name: "Class settings" }).click();
+  await page.screenshot({ path: `${out}/coteach-shared-menu.png` });
+  await page.getByRole("menuitem", { name: "Leave class" }).click();
+  await page.getByRole("button", { name: "Leave this class" }).click();
+  await page.screenshot({ path: `${out}/coteach-leave-confirm.png` });
+  await page.keyboard.press("Escape");
+  await page.getByText("Diego Ramírez").click();
+  await page.getByText("Recent activity").waitFor();
+  await page.getByText(/Only Mr. Haddad, the class owner/).waitFor();
+  console.log("co-teacher: remove-student hidden ok");
+  await page.keyboard.press("Escape");
+
+  // Accept the pending invitation → the class opens under Shared with you.
+  await page.getByRole("button", { name: "Accept" }).click();
+  await page.getByText("Shared by Mrs. Chisomo Banda").waitFor({ timeout: 10000 });
+  await page.screenshot({ path: `${out}/coteach-accepted.png` });
+  console.log("accept → shared class ok");
+}
+
+// Invite link, signed out → co-teacher sign-in copy.
+{
+  const page = await newPage({ width: 390, height: 844 });
+  await page.goto(`${base}/teach/invite/inv-2`, { waitUntil: "networkidle" });
+  await page.getByText("You're invited to co-teach").waitFor();
+  await page.screenshot({ path: `${out}/coteach-link-signed-out.png` });
+}
+
+// Invite link opened with the wrong Google account.
+{
+  coTeacherState.accepted = false;
+  const page = await newPage({ width: 390, height: 844 }, TEACHER, { teacherAccount: TEACHER_ROW });
+  await page.goto(`${base}/teach/invite/inv-x`, { waitUntil: "networkidle" });
+  await page.getByText("This invite is for a•••@gmail.com").waitFor({ timeout: 20000 });
+  await page.screenshot({ path: `${out}/coteach-link-wrong-account.png` });
 }
 
 // Dark mode.

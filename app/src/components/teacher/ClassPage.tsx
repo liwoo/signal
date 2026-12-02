@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Check, Copy, Download, Lock, LockOpen, MoreHorizontal, Pencil, Presentation, RefreshCw, RotateCcw, Trash2, UserPlus,
+  Check, Copy, Download, Lock, LockOpen, LogOut, MoreHorizontal, Pencil, Presentation, RefreshCw, RotateCcw, Trash2, UserPlus,
+  UsersRound,
 } from "lucide-react";
 import {
   ClassroomError, deleteClassroom, fetchRoster, removeStudent, rotateJoinCode, updateClassroom,
@@ -24,15 +25,19 @@ import { Dialog, DropdownMenu } from "@/components/teacher-ui/overlay";
 import { ChapterProgressChart } from "./charts";
 import { StudentsTable, type StudentFilter } from "./StudentsTable";
 import { StudentSheet } from "./StudentSheet";
+import { TeachersDialog } from "./TeachersDialog";
 import { sentence } from "./status";
 
 const REFRESH_MS = 60_000;
 
 type Confirm = { title: string; description: string; action: string; destructive?: boolean; run: () => Promise<void> };
 
-export function ClassPage({ classroom, onChanged, onDeleted, onStudentCount }: {
+export function ClassPage({ classroom, userId, onChanged, onDeleted, onStudentCount }: {
   classroom: Classroom;
+  /** The signed-in teacher. */
+  userId: string;
   onChanged: (next: Classroom) => void;
+  /** The class is gone for this teacher: the owner deleted it, or a co-teacher left. */
   onDeleted: () => void;
   /** Must be stable (useCallback) — it's a dependency of the roster loader. */
   onStudentCount: (classroomId: string, n: number) => void;
@@ -45,6 +50,8 @@ export function ClassPage({ classroom, onChanged, onDeleted, onStudentCount }: {
   const [filter, setFilter] = useState<StudentFilter>("all");
   const [inviting, setInviting] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const isOwner = classroom.role === "owner";
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const load = useCallback(
@@ -102,6 +109,7 @@ export function ClassPage({ classroom, onChanged, onDeleted, onStudentCount }: {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-2xl font-semibold tracking-tight">{classroom.name}</h1>
             {!classroom.joiningOpen && <Badge variant="secondary"><Lock /> Joining closed</Badge>}
+            {!isOwner && <Badge variant="outline" className="text-tc-muted-foreground"><UsersRound /> Shared by {classroom.ownerName}</Badge>}
           </div>
           <p className="mt-1 text-sm text-tc-muted-foreground">
             Created {new Date(classroom.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })} · Join code{" "}
@@ -110,8 +118,20 @@ export function ClassPage({ classroom, onChanged, onDeleted, onStudentCount }: {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button onClick={() => setInviting(true)}><UserPlus /> Invite students</Button>
+          <Button variant="outline" onClick={() => setSharing(true)} aria-label="Co-teachers" title="Co-teachers">
+            <UsersRound /> <span className="hidden lg:inline">Co-teachers</span>
+          </Button>
           <DropdownMenu
-            items={[
+            items={!isOwner ? [
+              { label: "Co-teachers", icon: <UsersRound />, onSelect: () => setSharing(true) },
+              {
+                label: "Leave class",
+                icon: <LogOut />,
+                destructive: true,
+                separatorBefore: true,
+                onSelect: () => setSharing(true),
+              },
+            ] : [
               { label: "Rename class", icon: <Pencil />, onSelect: () => setRenaming(true) },
               {
                 label: classroom.joiningOpen ? "Close joining" : "Reopen joining",
@@ -244,6 +264,7 @@ export function ClassPage({ classroom, onChanged, onDeleted, onStudentCount }: {
           student={selectedStudent}
           now={now}
           onClose={() => setSelectedId(null)}
+          ownerName={isOwner ? null : classroom.ownerName}
           onRemove={() =>
             setConfirm({
               title: `Remove ${selectedStudent.name}?`,
@@ -261,6 +282,9 @@ export function ClassPage({ classroom, onChanged, onDeleted, onStudentCount }: {
       )}
 
       {inviting && <InviteDialog classroom={classroom} onClose={() => setInviting(false)} />}
+      {sharing && (
+        <TeachersDialog classroom={classroom} userId={userId} onClose={() => setSharing(false)} onLeft={onDeleted} />
+      )}
       {renaming && (
         <RenameDialog
           name={classroom.name}

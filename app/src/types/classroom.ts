@@ -17,11 +17,65 @@ export interface TeacherAccount {
 
 export interface Classroom {
   id: string;
+  /** The owner — the teacher who created the class. */
   teacherId: string;
   name: string;
   joinCode: string;
   joiningOpen: boolean;
   createdAt: string;
+  /** The signed-in teacher's role here. Owners manage the class; co-teachers follow it. */
+  role: ClassroomRole;
+  /** Shared classes: who owns it (for "Shared by …"). Empty for your own classes. */
+  ownerName: string;
+}
+
+export type ClassroomRole = "owner" | "co_teacher";
+
+/** Most co-teachers a class can have, counting pending invites (0004_co_teachers.sql). */
+export const MAX_CO_TEACHERS = 3;
+
+/** Someone who teaches a class — the owner or a co-teacher (classroom_teachers RPC). */
+export interface ClassroomTeacher {
+  teacherId: string;
+  fullName: string;
+  school: string;
+  email: string | null;
+  avatarUrl: string | null;
+  isOwner: boolean;
+  /** Owner: when the class was created. Co-teacher: when they accepted. */
+  addedAt: string;
+}
+
+/** An invite the owner has sent and that hasn't been accepted yet. */
+export interface SentCoTeacherInvite {
+  id: string;
+  email: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** An invite addressed to the signed-in teacher's email. */
+export interface ReceivedCoTeacherInvite {
+  id: string;
+  classroomId: string;
+  classroomName: string;
+  ownerName: string;
+  ownerSchool: string;
+  studentCount: number;
+  expiresAt: string;
+}
+
+/** What an invite link shows, whoever opens it (co_teacher_invite_preview RPC). */
+export interface CoTeacherInvitePreview {
+  classroomName: string;
+  ownerName: string;
+  /** e.g. `a•••@school.org` — enough to pick the right Google account. */
+  invitedEmailHint: string;
+  /** Addressed to the signed-in account's email. */
+  forYou: boolean;
+  expired: boolean;
+  /** The signed-in teacher already owns or co-teaches the class. */
+  alreadyTeaching: boolean;
 }
 
 /** What a student sees before joining (from the classroom_preview RPC). */
@@ -30,9 +84,11 @@ export interface ClassroomPreview {
   name: string;
   teacherName: string;
   teacherSchool: string;
+  /** Co-teachers who can also see joined students' progress. */
+  coTeacherNames: string[];
   joiningOpen: boolean;
   alreadyMember: boolean;
-  /** The caller teaches this class. */
+  /** The caller teaches (owns or co-teaches) this class. */
   isTeacher: boolean;
   /** The caller has a teacher account (and so can't join as a student). */
   callerIsTeacher: boolean;
