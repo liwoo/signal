@@ -196,6 +196,61 @@ export const BOOK_CHAPTERS: BookChapter[] = [
       rust: { marginNote: "an Arc is a handle, not a copy. ask who else is holding one. — e.r." },
     },
   },
+  // ── Act IV: the appendix ──
+  // Past the dock, Reeves writes new pages as they run — torn from her own
+  // notebook and left at the next door, because the manual never planned for
+  // a building that fights back.
+  {
+    challengeId: "chapter-10",
+    number: 11,
+    numeral: "XI",
+    title: "Mutexes & Atomics",
+    hiddenIn: "wedged in the sensor junction box · exit corridor",
+    marginNote: "one writer at a time. the lock is the difference between a map and a lie. — e.r.",
+    found: "chapter eleven. reeves wrote this one tonight. the ink is still wet.",
+    byLanguage: {
+      python: { title: "Locks & the Await", marginNote: "the danger lives between the read and the write — wherever you await. — e.r." },
+      javascript: { title: "Locks & Atomics", marginNote: "one thread, still a race: the await is where someone cuts in. — e.r." },
+      rust: { title: "Mutex, Arc & Atomics", marginNote: "rust puts the data inside the lock. no key, no data. — e.r." },
+    },
+  },
+  {
+    challengeId: "chapter-10.2",
+    number: 12,
+    numeral: "XII",
+    title: "Time & Durations",
+    hiddenIn: "under the master countdown console · security hub",
+    marginNote: "never trust a clock you didn't compute. — e.r.",
+    found: "chapter twelve. reeves again. she's been doing the math on ghost's clock since the cell.",
+    byLanguage: {
+      python: { title: "datetime & timedelta" },
+      javascript: { title: "Dates & Milliseconds" },
+      rust: { title: "Durations & Honest Clocks" },
+    },
+  },
+  {
+    challengeId: "chapter-11",
+    number: 13,
+    numeral: "XIII",
+    title: "JSON & HTTP",
+    hiddenIn: "behind the patch panel · uplink closet",
+    marginNote: "whatever crossed the wire is a claim, not a fact. check it. — e.r.",
+    found: "chapter thirteen. folded small, like she knew i'd be hiding in here.",
+    byLanguage: {
+      python: { title: "JSON & Requests" },
+      javascript: { title: "JSON & fetch" },
+      rust: { title: "JSON, Results & the Wire" },
+    },
+  },
+  {
+    challengeId: "boss-04",
+    number: 14,
+    numeral: "XIV",
+    title: "Code That Lies",
+    hiddenIn: "taped under the corridor terminal · exit corridor",
+    marginNote: "it compiles. so did every bug that ever shipped. run it, read it, then believe it. — e.r.",
+    found: "the last page she had time to write. four ways a program lies.",
+  },
 ];
 
 export function bookChapterFor(challengeId: string, language: LanguageId = "go"): BookChapter | null {
@@ -211,6 +266,7 @@ export function bookChapterFor(challengeId: string, language: LanguageId = "go")
 
 /** The chapter a level hands over: "chapter-01-intro" → chapter for "chapter-01". */
 export function bookChapterForLevel(levelId: string, language: LanguageId = "go"): BookChapter | null {
-  const challengeId = levelId.replace(/-(intro|complete)$/, "").replace(/^chapter-04-2$/, "chapter-04.2");
+  // Level ids can't carry a dot: "chapter-04-2-intro" is chapter "chapter-04.2".
+  const challengeId = levelId.replace(/-(intro|complete)$/, "").replace(/^(chapter-\d\d)-(\d)$/, "$1.$2");
   return bookChapterFor(challengeId, language);
 }

@@ -158,6 +158,137 @@ const GO_ZEN_EXAMPLES: Record<string, ZenExample> = {
     after: 'func sweep(ch chan string) string {\n    select {\n    case msg := <-ch:\n        return msg\n    default:\n        return "channel silent"\n    }\n}',
     change: "default means never wait — use it where you only want a glance",
   },
+  // ── Act IV ──
+  defer_unlock: {
+    before: 'func (s *SensorLog) Record(entry string) {\n    s.mu.Lock()\n    s.entries = append(s.entries, entry)\n    s.mu.Unlock()\n}',
+    after: 'func (s *SensorLog) Record(entry string) {\n    s.mu.Lock()\n    defer s.mu.Unlock()\n    s.entries = append(s.entries, entry)\n}',
+    change: "defer the Unlock on the line after Lock — every return hands the lock back",
+  },
+  pointer_receiver_mutex: {
+    before: 'func (s SensorLog) Record(entry string) {\n    s.mu.Lock() // locks a copy\n    ...\n}',
+    after: 'func (s *SensorLog) Record(entry string) {\n    s.mu.Lock()\n    ...\n}',
+    change: "a struct with a mutex lives behind a pointer — a value receiver copies the lock",
+  },
+  mutex_above_fields: {
+    before: 'type SensorLog struct {\n    entries []string\n    mu      sync.Mutex\n}',
+    after: 'type SensorLog struct {\n    mu      sync.Mutex\n    entries []string\n}',
+    change: "the lock sits directly above the fields it guards",
+  },
+  locked_methods_only: {
+    before: 'go func(id int) {\n    defer wg.Done()\n    log.entries = append(log.entries, fmt.Sprintf("sensor %02d: clear", id))\n}(i)',
+    after: 'go func(id int) {\n    defer wg.Done()\n    log.Record(fmt.Sprintf("sensor %02d: clear", id))\n}(i)',
+    change: "go through the locked method — never reach into the guarded field",
+  },
+  copy_under_lock: {
+    before: 'func (s *SensorLog) Snapshot() []string {\n    return s.entries\n}',
+    after: 'func (s *SensorLog) Snapshot() []string {\n    s.mu.Lock()\n    defer s.mu.Unlock()\n    out := make([]string, len(s.entries))\n    copy(out, s.entries)\n    sort.Strings(out)\n    return out\n}',
+    change: "copy while you hold the lock and hand out the copy, never the live slice",
+  },
+  sort_the_copy: {
+    before: 'sort.Strings(s.entries)\nout := make([]string, len(s.entries))\ncopy(out, s.entries)',
+    after: 'out := make([]string, len(s.entries))\ncopy(out, s.entries)\nsort.Strings(out)',
+    change: "sort your copy — a read shouldn't reorder the shared log",
+  },
+  atomic_counter: {
+    before: 'for r := 0; r < readings; r++ {\n    *total++ // read, add, write: three steps\n}',
+    after: 'for r := 0; r < readings; r++ {\n    atomic.AddInt64(total, 1)\n}',
+    change: "one shared number gets an atomic — one step nobody can split",
+  },
+  atomic_load_pair: {
+    before: 'fmt.Println("readings:", total)',
+    after: 'fmt.Println("readings:", atomic.LoadInt64(&total))',
+    change: "atomic writes need atomic reads",
+  },
+  layout_constant: {
+    before: 't, err := time.Parse("2006-01-02 15:04:05", s)',
+    after: 'const ghostLayout = "2006-01-02 15:04:05"\n\nt, err := time.Parse(ghostLayout, s)',
+    change: "name the reference layout once and reuse it",
+  },
+  return_parse_error: {
+    before: 'func parseGhostTime(s string) (time.Time, error) {\n    t, _ := time.Parse(ghostLayout, s)\n    return t, nil\n}',
+    after: 'func parseGhostTime(s string) (time.Time, error) {\n    t, err := time.Parse(ghostLayout, s)\n    if err != nil {\n        return time.Time{}, err\n    }\n    return t, nil\n}',
+    change: "a parse can fail — hand the error back instead of dropping it",
+  },
+  duration_hours: {
+    before: 'return breach.Add(time.Duration(hours * 3600 * 1e9))',
+    after: 'return breach.Add(time.Duration(hours) * time.Hour)',
+    change: "convert the int to a Duration, then give it its unit",
+  },
+  duration_math: {
+    before: 'secs := dead.Unix() - now.Unix()\nh := secs / 3600',
+    after: 'remaining := dead.Sub(now)\nh := int(remaining.Hours())',
+    change: "subtract times to get a Duration — it already knows its hours and minutes",
+  },
+  expired_guard_first: {
+    before: 'if remaining > 0 {\n    return fmt.Sprintf("%dh%02dm remaining", h, m)\n} else {\n    return "EXPIRED"\n}',
+    after: 'if remaining <= 0 {\n    return "EXPIRED"\n}\nreturn fmt.Sprintf("%dh%02dm remaining", h, m)',
+    change: "handle the edge case first, then the normal path with no else",
+  },
+  parse_baseline_once: {
+    before: 'for i, event := range events {\n    first, _ := parseGhostTime(times[0])\n    t, _ := parseGhostTime(times[i])\n    ...\n}',
+    after: 'first, _ := parseGhostTime(times[0])\nfor i, event := range events {\n    t, _ := parseGhostTime(times[i])\n    ...\n}',
+    change: "work that never changes moves above the loop",
+  },
+  empty_log_guard: {
+    before: 'result := ""\nif len(events) > 0 {\n    first, _ := parseGhostTime(times[0])\n    ...\n}\nreturn result',
+    after: 'if len(events) == 0 {\n    return ""\n}\nfirst, _ := parseGhostTime(times[0])\n...',
+    change: "return early on the empty case — times[0] is safe below it",
+  },
+  json_tags_on_fields: {
+    before: 'type Location struct {\n    Type    string\n    Address string\n}',
+    after: 'type Location struct {\n    Type    string `json:"type"`\n    Address string `json:"address"`\n}',
+    change: "tag each field with its json key — the tag is the contract with the sender",
+  },
+  unmarshal_pointer: {
+    before: 'var loc Location\nerr := json.Unmarshal(data, loc)',
+    after: 'var loc Location\nerr := json.Unmarshal(data, &loc)',
+    change: "decode into a pointer, or the decoder fills a copy",
+  },
+  zero_value_on_error: {
+    before: 'if err := json.Unmarshal(data, &loc); err != nil {\n    return loc, err\n}',
+    after: 'if err := json.Unmarshal(data, &loc); err != nil {\n    return Location{}, err\n}',
+    change: "on error return the zero value — nothing half-decoded escapes",
+  },
+  named_nested_structs: {
+    before: 'type Manifest struct {\n    Contact struct {\n        Name      string     `json:"name"`\n        Locations []Location `json:"locations"`\n    } `json:"contact"`\n}',
+    after: 'type Contact struct {\n    Name      string     `json:"name"`\n    Locations []Location `json:"locations"`\n}\n\ntype Manifest struct {\n    Contact  Contact `json:"contact"`\n    Verified bool    `json:"verified"`\n}',
+    change: "give every level of the json its own named type",
+  },
+  one_unmarshal: {
+    before: 'json.Unmarshal(data, &m)\nfor i := range raw.Locations {\n    json.Unmarshal(raw.Locations[i], &m.Contact.Locations[i])\n}',
+    after: 'if err := json.Unmarshal(data, &m); err != nil {\n    return Manifest{}, err\n}',
+    change: "one decode fills the whole tree, lists and all",
+  },
+  defer_close_after_check: {
+    before: 'resp, err := http.Get(url)\ndefer resp.Body.Close() // resp is nil on error\nif err != nil {\n    return Manifest{}, err\n}',
+    after: 'resp, err := http.Get(url)\nif err != nil {\n    return Manifest{}, err\n}\ndefer resp.Body.Close()',
+    change: "defer Close right after the error check — never before it, never at the end",
+  },
+  status_constant: {
+    before: 'body, err := io.ReadAll(resp.Body) // a 503 sails straight through',
+    after: 'if resp.StatusCode != http.StatusOK {\n    return Manifest{}, fmt.Errorf("relay returned %d", resp.StatusCode)\n}\nbody, err := io.ReadAll(resp.Body)',
+    change: "a server that answers 503 answered — check the status yourself, by name",
+  },
+  reuse_parse_manifest: {
+    before: 'var m Manifest\nerr = json.Unmarshal(body, &m)\nreturn m, err',
+    after: 'return parseManifest(body)',
+    change: "fetch fetches, parse parses — reuse the decoder you already wrote",
+  },
+  quote_in_errors: {
+    before: 'fmt.Errorf("address %s is outside safe districts - possible tamper", loc.Address)',
+    after: 'fmt.Errorf("address %q is outside safe districts - possible tamper", loc.Address)',
+    change: "%q quotes untrusted values exactly as they arrived",
+  },
+  return_error_not_print: {
+    before: 'func validateLocation(loc Location, safe []string) {\n    ...\n    fmt.Println("REJECT:", loc.Address)\n}',
+    after: 'func validateLocation(loc Location, safe []string) error {\n    ...\n    return fmt.Errorf("address %q is outside safe districts - possible tamper", loc.Address)\n}',
+    change: "return the error — the caller decides what it means",
+  },
+  first_match_returns: {
+    before: 'found := false\nfor _, d := range safeDistricts {\n    if strings.Contains(loc.Address, d) {\n        found = true\n    }\n}\nif !found {\n    return fmt.Errorf(...)\n}\nreturn nil',
+    after: 'for _, d := range safeDistricts {\n    if strings.Contains(loc.Address, d) {\n        return nil\n    }\n}\nreturn fmt.Errorf(...)',
+    change: "return on the first match; the error lives after the loop",
+  },
 };
 
 export const ZEN_EXAMPLES: Record<string, ZenExample> = {

@@ -62,6 +62,16 @@ export function formatCompileError(errors: string, inRush: boolean): string {
   if (raw.includes("nil pointer dereference")) {
     return `${prefix}nil pointer — you're using a variable that was never initialized.`;
   }
+  // A lock that never comes back (Act IV): Lock without Unlock waits forever.
+  if (raw.includes("all goroutines are asleep") && raw.includes("Mutex")) {
+    return `${prefix}deadlock — a Lock that never got its Unlock. the next caller waited forever and go stopped the program.\n\nput \`defer s.mu.Unlock()\` on the line right after \`s.mu.Lock()\`.`;
+  }
+  if (raw.includes("unlock of unlocked mutex")) {
+    return `${prefix}you unlocked a mutex nobody was holding — usually an Unlock with no Lock before it, or one Lock unlocked twice.\n\nthe ritual is \`s.mu.Lock()\` then \`defer s.mu.Unlock()\`, once each.`;
+  }
+  if (raw.includes("all goroutines are asleep")) {
+    return `${prefix}deadlock — every goroutine is stuck waiting and nothing can wake them. check for a receive with no sender, a Wait whose count never reaches zero, or a lock that's never handed back.`;
+  }
   if (raw.includes("divide by zero")) {
     return `${prefix}division by zero. check your math.`;
   }

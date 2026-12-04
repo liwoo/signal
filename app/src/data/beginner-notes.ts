@@ -2205,6 +2205,706 @@ Combo("HIT", "HIT", "HIT")   // "HIT | HIT | HIT"
       },
     ],
   },
+  // ══════════════════════════════════════════════════════════════
+  //  Act IV — THE BREACH
+  // ══════════════════════════════════════════════════════════════
+  // Act II (structs, methods, sort, error values) isn't built yet, so these
+  // pages introduce each of them the first time Act IV leans on it.
+
+  "chapter-10": {
+    title: "SENSOR SWEEP",
+    subtitle: "STRUCTS, METHODS, MUTEXES & ATOMICS",
+    blocks: [
+      // Section 0: why
+      {
+        type: "text",
+        section: 0,
+        content:
+          "same skeleton. sync joins the imports when the lock does. in chapter 8 every goroutine owned its own slot in a slice, so nobody ever touched the same memory. this log is different: it grows, and all ten sensors write to the end of it. that's shared state, and shared state needs a lock.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `package main
+
+import (
+    "fmt"
+    "sync"
+)`,
+      },
+
+      // Section 1: structs and methods
+      {
+        type: "text",
+        section: 1,
+        content:
+          "a struct is a type made of named fields — one value that carries several things together. a method is a function attached to a type. the part in brackets before the method's name is the receiver: inside the method, it's the value the method was called on.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `type Sensor struct {
+    ID   int
+    Zone string
+}
+
+func (s Sensor) Label() string {
+    return fmt.Sprintf("sensor %02d: %s", s.ID, s.Zone)
+}
+
+cam := Sensor{ID: 3, Zone: "stairwell"}
+fmt.Println(cam.Label()) // sensor 03: stairwell`,
+        hotspots: [
+          { text: "type Sensor struct {", tip: "a new type with two fields. every Sensor value carries an ID and a Zone." },
+          { text: "(s Sensor)", tip: "the receiver. when you call cam.Label(), s is cam — so s.ID is 3." },
+          { text: `Sensor{ID: 3, Zone: "stairwell"}`, tip: "a struct literal: name the fields you're filling. fields you leave out get their zero value." },
+          { text: "%02d", tip: "pad the number to two digits with a leading zero: 3 becomes 03." },
+        ],
+      },
+
+      // Section 2: pointer receivers
+      {
+        type: "text",
+        section: 2,
+        content:
+          "go passes everything by copying it — receivers too. a method with a plain receiver gets its own copy of the struct, so anything it changes is thrown away when it returns. put a * on the receiver and the method gets a pointer to the real value instead: changes stick.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `type Counter struct {
+    n int
+}
+
+func (c Counter) BumpCopy() { c.n++ } // changes a copy
+func (c *Counter) Bump()    { c.n++ } // changes the real one
+
+var c Counter
+c.BumpCopy()
+c.Bump()
+fmt.Println(c.n) // 1`,
+        hotspots: [
+          { text: "(c Counter)", tip: "value receiver: c is a copy. c.n++ bumps the copy, which disappears when the method returns." },
+          { text: "(c *Counter)", tip: "pointer receiver: c points at the caller's Counter. c.n++ changes the real thing." },
+          { text: "c.Bump()", tip: "go takes the address for you — c.Bump() on a variable means (&c).Bump()." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content:
+          "the rule of thumb: if a method changes the struct, or the struct holds something that must never be copied — like a lock — every method takes a pointer receiver.",
+      },
+
+      // Section 3: the mutex
+      {
+        type: "text",
+        section: 3,
+        content:
+          "a sync.Mutex is a lock. Lock() waits until nobody else holds it, then it's yours. Unlock() hands it back. only one goroutine is ever between the two, so whatever happens in there can't be interleaved. its zero value is an unlocked mutex — nothing to set up.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `type SensorLog struct {
+    mu      sync.Mutex
+    entries []string
+}
+
+func (s *SensorLog) Count() int {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    return len(s.entries)
+}`,
+        hotspots: [
+          { text: "mu      sync.Mutex", tip: "the lock sits directly above the fields it guards. go can't know what it protects — the layout says so for you." },
+          { text: "(s *SensorLog)", tip: "a pointer receiver. a value receiver would copy the struct — and the mutex with it. two locks guard nothing." },
+          { text: "defer s.mu.Unlock()", tip: "runs when Count returns, however it returns. write it on the line after Lock and the lock always comes back." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content:
+          "why lock a read? because a reader can catch the slice halfway through someone else's append. every touch of the guarded fields — read or write — happens while holding the lock. go vet flags a mutex copied by a value receiver: \"passes lock by value\".",
+      },
+      {
+        type: "text",
+        section: 3,
+        important: true,
+        content:
+          "a Lock with no Unlock doesn't crash. it waits. the next goroutine that wants the lock waits forever, and when every goroutine is stuck waiting, go stops the program: \"all goroutines are asleep - deadlock\".",
+      },
+
+      // Section 4: snapshots — copy and sort
+      {
+        type: "text",
+        section: 4,
+        content:
+          "returning s.entries hands the caller the live slice — the same memory the sensors are still writing. a slice is a window onto an array, not the array itself. to hand out data safely, make a new slice, copy into it while you hold the lock, and return the copy.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `out := make([]string, len(s.entries))
+copy(out, s.entries)
+sort.Strings(out)
+return out`,
+        hotspots: [
+          { text: "make([]string, len(s.entries))", tip: "a fresh slice with its own array, the right length. copy only fills slots that already exist." },
+          { text: "copy(out, s.entries)", tip: "copies the strings across. from here on out and the log share nothing." },
+          { text: "sort.Strings(out)", tip: "from the sort package: sorts a []string in place, in increasing order. sort the copy, never the shared log." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        content:
+          "goroutines finish in whatever order the scheduler likes. sorting the copy gives the same output on every run — and output you can check is the only kind worth having.",
+      },
+
+      // Section 5: atomics
+      {
+        type: "text",
+        section: 5,
+        content:
+          "total++ looks like one step. it's three: read the number, add one, write it back. two goroutines can both read 41 and both write 42 — a pulse vanishes and nothing tells you. sync/atomic does the read, add and write as one step the cpu won't split.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `var total int64
+atomic.AddInt64(&total, 1)    // add, indivisibly
+n := atomic.LoadInt64(&total) // read, indivisibly
+fmt.Println(n)                // 1`,
+        hotspots: [
+          { text: "var total int64", tip: "atomic counters have a fixed size — int64 here." },
+          { text: "atomic.AddInt64(&total, 1)", tip: "takes the counter's address. no lock, nobody waits, nothing lost. inside pulse, total is already a pointer — pass it as it is." },
+          { text: "atomic.LoadInt64(&total)", tip: "atomic writes need atomic reads. a plain read next to atomic writes is still a race." },
+        ],
+      },
+      {
+        type: "text",
+        section: 5,
+        important: true,
+        content:
+          "the decision rule: one number — atomic. a slice plus its bookkeeping, or anything with more than one moving part — mutex.",
+      },
+
+      // Section 6: zen recap
+      {
+        type: "text",
+        section: 6,
+        content:
+          "zen tips for this level: Lock, then defer Unlock on the very next line. pointer receivers on any struct with a lock in it. the lock sits above the fields it guards, and only the locked methods touch them. hand out a copy made under the lock, and sort the copy. one counter, one atomic — and read it with Load.",
+      },
+      {
+        type: "text",
+        section: 6,
+        content:
+          "reeves, in the margin: \"A lock is a promise, not a wall. Go will let you walk around it. Don't.\"",
+      },
+    ],
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "lock ritual — pointer receiver, Lock, defer Unlock." },
+      { type: "code", section: 0, content: `func (s *SensorLog) Record(e string) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    s.entries = append(s.entries, e)
+}` },
+      { type: "text", section: 1, content: "snapshot — copy under the lock, sort the copy." },
+      { type: "code", section: 1, content: `out := make([]string, len(s.entries))
+copy(out, s.entries)
+sort.Strings(out)` },
+      { type: "text", section: 2, content: "one counter — atomic." },
+      { type: "code", section: 2, content: `atomic.AddInt64(total, 1)
+atomic.LoadInt64(&total)` },
+    ],
+  },
+
+  "chapter-10.2": {
+    title: "COUNTDOWN CLOCK",
+    subtitle: "PARSE, FORMAT & DURATIONS",
+    blocks: [
+      // Section 0: why
+      {
+        type: "text",
+        section: 0,
+        content:
+          "same skeleton. time joins the imports in step 1. the grid logged an event forty minutes in the future. from here on, no display gets trusted — every stamp gets read as a real time, and every gap gets worked out by hand.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `package main
+
+import (
+    "fmt"
+    "time"
+)`,
+      },
+
+      // Section 1: the reference layout
+      {
+        type: "text",
+        section: 1,
+        content:
+          "other languages describe a date format with codes like %Y-%m-%d. go doesn't. it describes a layout by writing one fixed moment in it — Mon Jan 2 15:04:05 2006. month 1, day 2, hour 15 (3pm), minute 4, second 5, year 2006: one, two, three, four, five, six. write that moment the way your stamps look, and go learns the shape.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `const ghostLayout = "2006-01-02 15:04:05"
+
+t, err := time.Parse(ghostLayout, "2024-03-15 02:30:00")
+if err != nil {
+    fmt.Println("bad stamp:", err)
+}`,
+        hotspots: [
+          { text: `"2006-01-02 15:04:05"`, tip: "the reference moment, written the way ghost writes times: year-month-day, then a 24-hour clock." },
+          { text: "time.Parse(ghostLayout,", tip: "layout first, then the text to read. a stamp that doesn't fit the layout comes back as an error." },
+          { text: "t, err :=", tip: "two results, like strconv.Atoi: the time, and an error that is nil when the parse worked." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        important: true,
+        content:
+          "15 means a 24-hour hour; 3 or 03 means a 12-hour one, which needs PM in the layout to make sense. a % in a go layout is just a percent sign — so \"%Y-%m-%d\" matches nothing, and every stamp fails to parse.",
+      },
+
+      // Section 2: returning the error
+      {
+        type: "text",
+        section: 2,
+        content:
+          "a parse can fail, so a function that parses should say so. return two values — the result and an error — and on failure return the zero value with the reason. the zero time.Time{} is January 1, year 1: if you ever print that, a parse failed and someone ignored it.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `func parseStamp(s string) (time.Time, error) {
+    t, err := time.Parse(ghostLayout, s)
+    if err != nil {
+        return time.Time{}, err
+    }
+    return t, nil
+}`,
+        hotspots: [
+          { text: "(time.Time, error)", tip: "two results. callers check the error before trusting the time." },
+          { text: "return time.Time{}, err", tip: "the zero time, and the reason. hand the error back — don't print it, don't drop it with _." },
+        ],
+      },
+
+      // Section 3: formatting
+      {
+        type: "text",
+        section: 3,
+        content:
+          "formatting uses the same reference moment, written in the shape you want out. Jan for a short month name, 2 for the day with no padding, 3 for a 12-hour hour, PM for AM or PM.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `t, _ := time.Parse(ghostLayout, "2024-03-15 15:10:00")
+fmt.Println(t.Format("Jan 2, 3:04 PM")) // Mar 15, 3:10 PM`,
+        hotspots: [
+          { text: `t.Format("Jan 2, 3:04 PM")`, tip: "the reference moment again — Jan 2 at 3:04 PM — written the way the hub prints times." },
+        ],
+      },
+
+      // Section 4: durations
+      {
+        type: "text",
+        section: 4,
+        content:
+          "a time.Duration is a length of time. time.Hour and time.Minute are durations. t.Add(d) moves a time forward by d and returns the new time. later.Sub(earlier) gives the gap between two times as a duration — negative if later isn't later at all.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `hours := 12
+dead := breach.Add(time.Duration(hours) * time.Hour)
+
+left := dead.Sub(now)
+if left <= 0 {
+    return "EXPIRED"
+}`,
+        hotspots: [
+          { text: "time.Duration(hours) * time.Hour", tip: "hours is an int, time.Hour is a Duration — go won't multiply different types. convert first, then scale by the unit." },
+          { text: "breach.Add(", tip: "returns a NEW time. breach itself doesn't change — keep what Add gives you." },
+          { text: "dead.Sub(now)", tip: "a time minus a time is a Duration. zero or less means the deadline has passed." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        important: true,
+        content:
+          "left.Minutes() is the TOTAL minutes — five and a half hours is 330. for the minutes left over after the hours, take % 60. both Hours() and Minutes() return floats; int(...) drops the fraction, so 8.5 minutes becomes 8.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `h := int(left.Hours())        // 5
+m := int(left.Minutes()) % 60 // 30, not 330
+fmt.Sprintf("%dh%02dm", h, m) // 5h30m`,
+        hotspots: [
+          { text: "% 60", tip: "the remainder after dividing by 60 — the minutes past the last whole hour." },
+          { text: "%02d", tip: "two digits, zero-padded: 2 becomes 02." },
+        ],
+      },
+
+      // Section 5: zen recap
+      {
+        type: "text",
+        section: 5,
+        content:
+          "zen tips for this level: name the reference layout once as a const. hand parse errors back. give bare numbers their unit with time.Duration(n) * time.Hour. subtract times with Sub instead of counting seconds. handle EXPIRED first, then the normal case. work that never changes — like parsing the first stamp — goes above the loop.",
+      },
+      {
+        type: "text",
+        section: 5,
+        content:
+          "reeves, in the margin: \"Trust arithmetic, not displays. A clock on a wall is someone else's opinion.\"",
+      },
+    ],
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "layout = the reference moment, written your way." },
+      { type: "code", section: 0, content: `const ghostLayout = "2006-01-02 15:04:05"
+t, err := time.Parse(ghostLayout, s)
+t.Format("Jan 2, 3:04 PM")` },
+      { type: "text", section: 1, content: "durations — convert, then scale." },
+      { type: "code", section: 1, content: `dead := t.Add(time.Duration(h) * time.Hour)
+left := dead.Sub(now) // <= 0 means passed` },
+      { type: "text", section: 2, content: "total vs leftover minutes." },
+      { type: "code", section: 2, content: `int(left.Hours())
+int(left.Minutes()) % 60` },
+    ],
+  },
+
+  "chapter-11": {
+    title: "CONTACT RETRIEVAL",
+    subtitle: "JSON, HTTP & ERRORS YOU BUILD",
+    blocks: [
+      // Section 0: why
+      {
+        type: "text",
+        section: 0,
+        content:
+          "same skeleton. encoding/json joins the imports in step 1, net/http and io in step 3. the safe house speaks json over a relay vasik can see. three jobs: turn the text into typed data, fetch it, and refuse to believe it until it's been checked.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `package main
+
+import (
+    "encoding/json"
+    "fmt"
+)`,
+      },
+
+      // Section 1: struct tags and Unmarshal
+      {
+        type: "text",
+        section: 1,
+        content:
+          "json.Unmarshal reads json bytes into a go value. you describe the shape with a struct, and a struct tag on each field says which json key fills it. the tag is the bit in backticks after the type.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `type Location struct {
+    Type    string \`json:"type"\`
+    Address string \`json:"address"\`
+}
+
+var loc Location
+err := json.Unmarshal(data, &loc)`,
+        hotspots: [
+          { text: "Type    string", tip: "capitalised: exported. encoding/json can only fill exported fields — a lowercase field stays empty, silently." },
+          { text: `\`json:"type"\``, tip: "the struct tag. json key \"type\" fills the field Type. the tag is the contract with whoever sends the frame." },
+          { text: "&loc", tip: "a pointer. Unmarshal fills your struct in place, so it needs to know where it lives. without & it gets a copy (and go vet complains)." },
+          { text: "err :=", tip: "a broken frame comes back as an error. a key the struct doesn't mention is simply ignored." },
+        ],
+      },
+
+      // Section 2: nesting
+      {
+        type: "text",
+        section: 2,
+        content:
+          "json nests, so structs nest. a json object inside an object is a struct field of another struct type. a json array is a slice. one Unmarshal walks the whole tree — no loops needed.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `type Contact struct {
+    Name      string     \`json:"name"\`
+    Locations []Location \`json:"locations"\`
+}
+
+type Manifest struct {
+    Contact  Contact \`json:"contact"\`
+    Verified bool    \`json:"verified"\`
+}`,
+        hotspots: [
+          { text: "[]Location", tip: "a json array of objects becomes a slice of structs — one Location per object." },
+          { text: "Contact  Contact", tip: "a field named Contact, of type Contact. the go types mirror the json, level for level." },
+          { text: "Verified bool", tip: "json true and false land in a go bool." },
+        ],
+      },
+
+      // Section 3: http.Get
+      {
+        type: "text",
+        section: 3,
+        content:
+          "http.Get(url) sends a request and returns a response and an error. the error only covers failing to talk to the server at all. a server that answers 503 — or 404 — answered: err is nil. checking the status is your job.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `resp, err := http.Get(url)
+if err != nil {
+    return Manifest{}, err
+}
+defer resp.Body.Close()
+if resp.StatusCode != http.StatusOK {
+    return Manifest{}, fmt.Errorf("relay returned %d", resp.StatusCode)
+}
+body, err := io.ReadAll(resp.Body)`,
+        hotspots: [
+          { text: "if err != nil {", tip: "no connection, no response. when err isn't nil, there's no body to close — don't touch resp." },
+          { text: "defer resp.Body.Close()", tip: "right after the error check: the body holds the connection open until it's closed, and defer closes it on every return path." },
+          { text: "http.StatusOK", tip: "the named constant for 200. reads as what you mean." },
+          { text: "io.ReadAll(resp.Body)", tip: "reads every byte of the body into a []byte — ready for json.Unmarshal." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        important: true,
+        content:
+          "the order matters: error check, then defer Close. defer it before the check and a failed request crashes on a nil resp. leave it out and every request holds a connection open.",
+      },
+
+      // Section 4: errors you build
+      {
+        type: "text",
+        section: 4,
+        content:
+          "an error in go is just a value. fmt.Errorf builds one from a format string, the same verbs as Printf. return nil for \"all good\", an error for \"no, and here's why\" — and let the caller decide what that means. a function that prints its own verdict can't be reused by anyone who wants to do something else with it.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `func checkZone(addr string) error {
+    if strings.Contains(addr, "District 7") {
+        return nil
+    }
+    return fmt.Errorf("address %q is not in district 7", addr)
+}
+
+err := checkZone("Warehouse 2")
+fmt.Println(err) // address "Warehouse 2" is not in district 7`,
+        hotspots: [
+          { text: ") error {", tip: "the result type is error. nil means clean." },
+          { text: "strings.Contains(addr,", tip: "true when the second string appears anywhere in the first. import strings." },
+          { text: "%q", tip: "prints the value in double quotes, exactly as it arrived — every odd character visible. right for anything a stranger sent you." },
+          { text: "fmt.Errorf(", tip: "builds an error value with a formatted message. return it like any other value." },
+        ],
+      },
+
+      // Section 5: zen recap
+      {
+        type: "text",
+        section: 5,
+        content:
+          "zen tips for this level: tag every exported field with its json key. Unmarshal into a pointer and return the zero value on error. name every level of the json with its own type, and let one Unmarshal fill it. defer Close right after the error check, check the status by name, and let fetch fetch while parse parses. quote untrusted values with %q, return on the first match, and return errors instead of printing them.",
+      },
+      {
+        type: "text",
+        section: 5,
+        content:
+          "reeves, in the margin: \"Data that crossed a network you don't own is a rumour until you've checked it.\"",
+      },
+    ],
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "decode — exported fields, tags, a pointer." },
+      { type: "code", section: 0, content: `Type string \`json:"type"\`
+err := json.Unmarshal(data, &loc)` },
+      { type: "text", section: 1, content: "fetch — err, defer close, status, read." },
+      { type: "code", section: 1, content: `resp, err := http.Get(url)
+if err != nil { return Manifest{}, err }
+defer resp.Body.Close()
+if resp.StatusCode != http.StatusOK { ... }
+body, err := io.ReadAll(resp.Body)` },
+      { type: "text", section: 2, content: "build an error, quote what came in." },
+      { type: "code", section: 2, content: `return fmt.Errorf("address %q is outside safe districts - possible tamper", loc.Address)` },
+    ],
+  },
+
+  "boss-04": {
+    title: "CODE THAT COMPILES AND LIES",
+    subtitle: "FOUR BUGS GO WON'T WARN YOU ABOUT",
+    blocks: [
+      // Section 0: why this page exists
+      {
+        type: "text",
+        section: 0,
+        content:
+          "reeves. this page is the one i never got to finish for my students. the compiler is honest about typos. it says nothing at all about a program that is perfectly legal and quietly wrong. vasik knows that better than anyone. these are four shapes of that kind of wrong — learn to see them, and his program reads like a confession.",
+      },
+      {
+        type: "text",
+        section: 0,
+        important: true,
+        content:
+          "the rule: when a program runs and the answer is wrong, stop asking what the line says. ask what the line is holding — a copy or the real thing, a value now or a variable later.",
+      },
+
+      // Section 1: nil maps
+      {
+        type: "text",
+        section: 1,
+        content:
+          "a map declared but never made is nil. reading a nil map is fine — every key looks missing. writing to it panics: \"assignment to entry in nil map\". it hides best inside a struct, because a struct's zero value leaves its map fields nil.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `type Registry struct {
+    codes map[string]int
+}
+
+var reg Registry
+fmt.Println(reg.codes["gate"]) // 0 — reading is fine
+reg.codes["gate"] = 4          // panic`,
+        hotspots: [
+          { text: "var reg Registry", tip: "the zero value: every field zeroed. a zero map is nil — no table to write into." },
+          { text: `reg.codes["gate"] = 4`, tip: "a write into a nil map. compiles clean, panics at runtime." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        content:
+          "the cure is to make the map before anyone writes: make(map[string]int), or a map literal — usually inside a small constructor function that returns a ready-to-use value.",
+      },
+
+      // Section 2: value receivers
+      {
+        type: "text",
+        section: 2,
+        content:
+          "a method with a plain receiver works on a copy. if it changes a field, the change dies with the copy when the method returns. the program runs, the method runs, and the number never moves. the tell is a counter that stays at zero no matter how many times you call the thing that bumps it.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `func (g Gate) Open() { g.opened++ }
+
+var g Gate
+g.Open()
+g.Open()
+fmt.Println(g.opened) // 0`,
+        hotspots: [
+          { text: "(g Gate)", tip: "a value receiver — g is a copy. look for a * whenever a method is meant to change something." },
+          { text: "g.opened++", tip: "bumps the copy's field. the caller's Gate never sees it." },
+        ],
+      },
+
+      // Section 3: a hoisted loop variable
+      {
+        type: "text",
+        section: 3,
+        content:
+          "since go 1.22, a variable declared by a for loop is fresh on every iteration, so goroutines that capture it each see their own. that fix only covers variables the loop itself declares. declare a variable ABOVE the loop and assign to it inside, and there is exactly one of it — every goroutine shares it, and most of them read it after the loop has moved on.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `var current string
+for _, door := range doors {
+    current = door
+    go func() {
+        fmt.Println("checking", current)
+    }()
+}`,
+        hotspots: [
+          { text: "var current string", tip: "declared outside the loop: one variable for the whole run, not one per iteration. go 1.22's fix doesn't reach it." },
+          { text: "current = door", tip: "every iteration overwrites the same variable." },
+          { text: `fmt.Println("checking", current)`, tip: "reads current whenever the goroutine gets to run — usually after the loop has finished, so many goroutines print the last door." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content:
+          "the tell: repeated values where you expected different ones. the cure is to hand each goroutine its own copy as an argument, so it owns what it reads.",
+      },
+
+      // Section 4: Add inside the goroutine
+      {
+        type: "text",
+        section: 4,
+        content:
+          "a WaitGroup only waits for what it has counted. if each goroutine calls wg.Add(1) itself, Wait can run before any of them have started, see a count of zero, and return at once. results that should be there are blank. on a good day it works, which is exactly what makes it dangerous.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `for i := range jobs {
+    go func(idx int) {
+        wg.Add(1)
+        defer wg.Done()
+        out[idx] = work(idx)
+    }(i)
+}
+wg.Wait()`,
+        hotspots: [
+          { text: "wg.Add(1)", tip: "counted from inside the goroutine — too late. Wait may already have looked and seen zero." },
+          { text: "wg.Wait()", tip: "only waits for goroutines that were counted when it checked." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        important: true,
+        content:
+          "the contract you already know from chapter 8: Add before you launch, Done via defer as the goroutine's first line, Wait in the owner.",
+      },
+
+      // Section 5: how to read hostile code
+      {
+        type: "text",
+        section: 5,
+        content:
+          "how to read a program someone broke on purpose: run it and believe the symptom. a panic names its line. a number stuck at zero points at a copy. a repeated value points at a shared variable. a missing result points at a WaitGroup that stopped counting too early. fix one, run again, read the next symptom. each fix uncovers the next lie.",
+      },
+      {
+        type: "text",
+        section: 5,
+        content:
+          "he will tell you it was luck. it isn't luck if you can name the bug before you fix it. — e.r.",
+      },
+    ],
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "nil map — reads fine, writes panic. make it first." },
+      { type: "code", section: 0, content: `codes := make(map[string]int)` },
+      { type: "text", section: 1, content: "value receiver — changes a copy. a * makes it stick." },
+      { type: "code", section: 1, content: `func (c *Counter) Bump() { c.n++ }` },
+      { type: "text", section: 2, content: "a variable hoisted above the loop is shared. pass values in." },
+      { type: "code", section: 2, content: `go func(d string) { ... }(door)` },
+      { type: "text", section: 3, content: "Add before go, Done via defer." },
+      { type: "code", section: 3, content: `wg.Add(1)
+go func() { defer wg.Done(); ... }()` },
+    ],
+  },
 };
 
 // Each language's field-manual chapters, under the shared challenge ids.

@@ -42,6 +42,7 @@ import {
 } from "./rust-read";
 import { RUST_ACT2_BANKS } from "./rust-act2";
 import { RUST_ACT3_BANKS } from "./rust-act3";
+import { RUST_ACT4_BANKS } from "./rust-act4";
 
 // ══════════════════════════════════════════════════════════════
 //  Chapter 01
@@ -999,4 +1000,5 @@ export const RUST_BANKS: Record<string, StepBank> = {
   "chapter-03:validate": ch03Validate,
   ...RUST_ACT2_BANKS,
   ...RUST_ACT3_BANKS,
+  ...RUST_ACT4_BANKS,
 };

@@ -1,6 +1,6 @@
 import type { ZenExample } from "./zen-examples";
 
-// Before → after for every Python zen rule (src/lib/game/zen-python.ts), Acts I–III.
+// Before → after for every Python zen rule (src/lib/game/zen-python.ts), Acts I–IV.
 export const PYTHON_ZEN_EXAMPLES: Record<string, ZenExample> = {
   py_no_semicolon: {
     before: 'print("Hello World");',
@@ -302,5 +302,130 @@ export const PYTHON_ZEN_EXAMPLES: Record<string, ZenExample> = {
     before: 'if len(done) == 0:\n    return "NO CONTACT"',
     after: 'if not done:\n    return "NO CONTACT"',
     change: "an empty set is already false",
+  },
+  py_no_backslash: {
+    before: 'print("Hello " + \\\n      "World")',
+    after: 'print("Hello World")',
+    change: "break long lines inside brackets, never with a backslash",
+  },
+  py_lock_spans_await: {
+    before: "async def record(self, entry):\n    page = self.entries\n    await asyncio.sleep(0)\n    async with self.lock:\n        self.entries = page + [entry]",
+    after: "async def record(self, entry):\n    async with self.lock:\n        page = self.entries\n        await asyncio.sleep(0)\n        self.entries = page + [entry]",
+    change: "the read, the await and the write all inside the lock",
+  },
+  py_state_in_init: {
+    before: "class SensorLog:\n    entries = []\n    lock = asyncio.Lock()",
+    after: "class SensorLog:\n    def __init__(self):\n        self.lock = asyncio.Lock()\n        self.entries = []",
+    change: "each instance gets its own list and lock",
+  },
+  py_sweep_gather: {
+    before: "for i in range(1, sensors + 1):\n    await log.record(f\"sensor {i:02d}: clear\")",
+    after: "await asyncio.gather(*(log.record(f\"sensor {i:02d}: clear\") for i in range(1, sensors + 1)))",
+    change: "all ten write at once, so the lock is really tested",
+  },
+  py_format_spec_pad: {
+    before: 'name = "sensor " + ("0" + str(i) if i < 10 else str(i)) + ": clear"',
+    after: 'name = f"sensor {i:02d}: clear"',
+    change: "the format spec pads the number",
+  },
+  py_sorted_copy: {
+    before: "def snapshot(self):\n    self.entries.sort()\n    return self.entries",
+    after: "def snapshot(self):\n    return sorted(self.entries)",
+    change: "hand out a new sorted list, never the live one",
+  },
+  py_reads_dont_mutate: {
+    before: "def snapshot(self):\n    out = list(self.entries)\n    self.entries.sort()\n    return out",
+    after: "def snapshot(self):\n    return sorted(self.entries)",
+    change: "reading leaves the log exactly as it was",
+  },
+  py_atomic_statement: {
+    before: 'n = counter["total"]\nawait asyncio.sleep(0)\ncounter["total"] = n + 1',
+    after: 'counter["total"] += 1\nawait asyncio.sleep(0)',
+    change: "keep the update whole — the await goes after it",
+  },
+  py_underscore_unused: {
+    before: "for r in range(readings):\n    counter[\"total\"] += 1",
+    after: "for _ in range(readings):\n    counter[\"total\"] += 1",
+    change: "`_` for a variable that only counts",
+  },
+  py_no_star_import: {
+    before: "from datetime import *",
+    after: "from datetime import datetime, timedelta",
+    change: "import names, not everything",
+  },
+  py_strptime_not_slicing: {
+    before: "def parse_ghost_time(s):\n    return datetime(int(s[0:4]), int(s[5:7]), int(s[8:10]), int(s[11:13]), int(s[14:16]))",
+    after: 'def parse_ghost_time(s):\n    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")',
+    change: "parse against a format that checks every piece",
+  },
+  py_let_it_raise: {
+    before: 'def parse_ghost_time(s):\n    try:\n        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")\n    except ValueError:\n        return None',
+    after: 'def parse_ghost_time(s):\n    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")',
+    change: "let the bad stamp raise",
+  },
+  py_timedelta_math: {
+    before: "def deadline(breach, hours):\n    return breach.replace(hour=breach.hour + hours)",
+    after: "def deadline(breach, hours):\n    return breach + timedelta(hours=hours)",
+    change: "add a duration, let the calendar roll over",
+  },
+  py_divmod: {
+    before: "hours = total // 60\nminutes = total % 60",
+    after: "hours, minutes = divmod(total, 60)",
+    change: "quotient and remainder in one call",
+  },
+  py_zip_log: {
+    before: "for i in range(len(events)):\n    t = parse_ghost_time(times[i])",
+    after: "for event, stamp in zip(events, times):\n    t = parse_ghost_time(stamp)",
+    change: "walk the two lists side by side",
+  },
+  py_join_log: {
+    before: 'text = ""\nfor event, minutes in rows:\n    text += f"[+{minutes}m] {event}\\n"\nreturn text',
+    after: 'lines = []\nfor event, minutes in rows:\n    lines.append(f"[+{minutes}m] {event}\\n")\nreturn "".join(lines)',
+    change: "collect the lines, join once",
+  },
+  py_no_builtin_shadow: {
+    before: 'type = "backup"\nprint(type)',
+    after: 'kind = "backup"\nprint(kind)',
+    change: "leave python's own names alone",
+  },
+  py_required_keys: {
+    before: 'return Location(type=d.get("type"), address=d.get("address"))',
+    after: 'return Location(type=d["type"], address=d["address"])',
+    change: "a missing required field raises at the door",
+  },
+  py_explicit_fields: {
+    before: "return Location(**json.loads(data))",
+    after: 'd = json.loads(data)\nreturn Location(type=d["type"], address=d["address"])',
+    change: "take only the fields you asked for",
+  },
+  py_comprehension_build: {
+    before: 'locations = []\nfor x in c["locations"]:\n    locations.append(Location(type=x["type"], address=x["address"]))',
+    after: 'locations = [Location(type=x["type"], address=x["address"]) for x in c["locations"]]',
+    change: "one comprehension builds the list",
+  },
+  py_dataclass_types: {
+    before: "@dataclass\nclass Contact:\n    name: str\n    locations: list",
+    after: "@dataclass\nclass Contact:\n    name: str\n    locations: list[Location]",
+    change: "say what the list holds",
+  },
+  py_with_response: {
+    before: "resp = relay.get(url)\nif resp.status_code != 200:\n    raise ConnectionError(f\"relay returned {resp.status_code}\")\nreturn parse_manifest(resp.text)",
+    after: "with relay.get(url) as resp:\n    if resp.status_code != 200:\n        raise ConnectionError(f\"relay returned {resp.status_code}\")\n    return parse_manifest(resp.text)",
+    change: "the with block closes the response on every way out",
+  },
+  py_status_first: {
+    before: "body = resp.text\nif resp.status_code != 200:\n    raise ConnectionError(f\"relay returned {resp.status_code}\")\nreturn parse_manifest(body)",
+    after: "if resp.status_code != 200:\n    raise ConnectionError(f\"relay returned {resp.status_code}\")\nreturn parse_manifest(resp.text)",
+    change: "check the status before touching the body",
+  },
+  py_raise_dont_print: {
+    before: "if not any(d in loc.address for d in safe_districts):\n    print(f'address \"{loc.address}\" is outside safe districts - possible tamper')",
+    after: "if not any(d in loc.address for d in safe_districts):\n    raise ValueError(f'address \"{loc.address}\" is outside safe districts - possible tamper')",
+    change: "raise it and let the caller decide",
+  },
+  py_any_not_flag: {
+    before: "found = False\nfor d in safe_districts:\n    if d in loc.address:\n        found = True\nif not found:\n    raise ValueError(...)",
+    after: "if not any(d in loc.address for d in safe_districts):\n    raise ValueError(...)",
+    change: "any() asks the question in one go",
   },
 };

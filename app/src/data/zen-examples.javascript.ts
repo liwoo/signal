@@ -284,4 +284,145 @@ export const JAVASCRIPT_ZEN_EXAMPLES: Record<string, ZenExample> = {
     after: 'function sweep(p) {\n  return Promise.race([p, "channel silent"]);\n}',
     change: "a sweep looks and leaves — no await, no timer",
   },
+  // ── Act IV ──
+  js_single_statement: {
+    before: 'const tap = "Hello World";\nconsole.log(tap);',
+    after: 'console.log("Hello World");',
+    change: "one statement — the tap needs nothing else",
+  },
+  js_lock_whole_section: {
+    before: "record(entry) {\n  const page = this.entries;\n  const write = this.queue.then(async () => {\n    await wire();\n    this.entries = [...page, entry];\n  });\n  // …\n}",
+    after: "record(entry) {\n  const write = this.queue.then(async () => {\n    const page = this.entries;\n    await wire();\n    this.entries = [...page, entry];\n  });\n  // …\n}",
+    change: "the read moves inside the chain — the whole read-await-write is guarded",
+  },
+  js_queue_stored: {
+    before: "const write = this.queue.then(async () => { /* … */ });\nreturn write;",
+    after: "const write = this.queue.then(async () => { /* … */ });\nthis.queue = write;\nreturn write;",
+    change: "store the chain so the next writer lines up behind this one",
+  },
+  js_return_write: {
+    before: "record(entry) {\n  this.queue = this.queue.then(async () => { /* … */ });\n}",
+    after: "record(entry) {\n  const write = this.queue.then(async () => { /* … */ });\n  this.queue = write;\n  return write;\n}",
+    change: "return the write so the caller can wait for it to land",
+  },
+  js_sweep_all_at_once: {
+    before: "for (let id = 1; id <= sensors; id++) {\n  await log.record(/* … */);\n}",
+    after: "const jobs = [];\nfor (let id = 1; id <= sensors; id++) {\n  jobs.push(log.record(/* … */));\n}\nawait Promise.all(jobs);",
+    change: "start every writer first, then wait once",
+  },
+  js_pad_start: {
+    before: 'const n = id < 10 ? "0" + id : String(id);',
+    after: 'const n = String(id).padStart(2, "0");',
+    change: "padStart pads any number — no special case for the small ones",
+  },
+  js_snapshot_copy: {
+    before: "snapshot() {\n  return this.entries.sort();\n}",
+    after: "snapshot() {\n  return [...this.entries].sort();\n}",
+    change: "copy, then sort — the live log is never handed out or rearranged",
+  },
+  js_snapshot_no_await: {
+    before: "async snapshot() {\n  await this.queue;\n  return [...this.entries].sort();\n}",
+    after: "snapshot() {\n  return [...this.entries].sort();\n}",
+    change: "nothing pauses, so nothing needs the lock — return the copy now",
+  },
+  js_atomics_not_plusplus: {
+    before: "for (let r = 0; r < readings; r++) {\n  total[0]++;\n}",
+    after: "for (let r = 0; r < readings; r++) {\n  Atomics.add(total, 0, 1);\n}",
+    change: "one indivisible add — still right once the counter is shared with a worker",
+  },
+  js_no_lock_for_counter: {
+    before: "await log.queue.then(() => {\n  Atomics.add(total, 0, 1);\n});",
+    after: "Atomics.add(total, 0, 1);",
+    change: "one number gets an atomic — the queue is for compound state",
+  },
+  js_quotes_for_plain_text: {
+    before: "console.log(`Hello World`);",
+    after: 'console.log("Hello World");',
+    change: "backticks only when a value drops in",
+  },
+  js_utc_stamp: {
+    before: 'const d = new Date(s.replace(" ", "T"));',
+    after: 'const d = new Date(s.replace(" ", "T") + "Z");',
+    change: "the Z says utc — without it the stamp is read as this machine's local time",
+  },
+  js_check_invalid_date: {
+    before: 'function parseGhostTime(s) {\n  return new Date(s.replace(" ", "T") + "Z");\n}',
+    after: 'function parseGhostTime(s) {\n  const d = new Date(s.replace(" ", "T") + "Z");\n  if (isNaN(d)) throw new Error(`bad stamp: ${s}`);\n  return d;\n}',
+    change: "an Invalid Date doesn't throw — check isNaN and throw yourself",
+  },
+  js_throw_new_error: {
+    before: 'if (isNaN(d)) throw new Error("bad stamp");',
+    after: "if (isNaN(d)) throw new Error(`bad stamp: ${s}`);",
+    change: "the error names the stamp that failed",
+  },
+  js_new_date_no_mutate: {
+    before: "function deadline(breach, hours) {\n  breach.setUTCHours(breach.getUTCHours() + hours);\n  return breach;\n}",
+    after: "function deadline(breach, hours) {\n  return new Date(breach.getTime() + hours * 3_600_000);\n}",
+    change: "a new Date — the caller's breach stays where it was",
+  },
+  js_named_ms: {
+    before: "return new Date(breach.getTime() + hours * 3600000);",
+    after: "return new Date(breach.getTime() + hours * 3_600_000);",
+    change: "underscores make the hour readable at a glance",
+  },
+  js_floor_minutes: {
+    before: "const mins = Math.round((t.getTime() - start.getTime()) / 60_000);",
+    after: "const mins = Math.floor((t.getTime() - start.getTime()) / 60_000);",
+    change: "floor counts whole minutes gone by — round invents one",
+  },
+  js_reuse_parser: {
+    before: 'const t = new Date(times[i].replace(" ", "T") + "Z");',
+    after: "const t = parseGhostTime(times[i]);",
+    change: "one function knows how to read a stamp",
+  },
+  js_no_glued_text: {
+    before: 'console.log("Hello " + "World");',
+    after: 'console.log("Hello World");',
+    change: "one string, written whole",
+  },
+  js_pick_fields: {
+    before: "function parseLocation(text) {\n  return JSON.parse(text);\n}",
+    after: "function parseLocation(text) {\n  const data = JSON.parse(text);\n  return { type: data.type, address: data.address };\n}",
+    change: "keep the fields you trust — the sender's extras stay on the wire",
+  },
+  js_let_parse_throw: {
+    before: "function parseLocation(text) {\n  try {\n    const data = JSON.parse(text);\n    return { type: data.type, address: data.address };\n  } catch {\n    return { type: \"\", address: \"\" };\n  }\n}",
+    after: "function parseLocation(text) {\n  const data = JSON.parse(text);\n  return { type: data.type, address: data.address };\n}",
+    change: "let a corrupt frame throw — an empty record hides it",
+  },
+  js_map_locations: {
+    before: "const locations = [];\nfor (const l of data.contact.locations) {\n  locations.push({ type: l.type, address: l.address });\n}",
+    after: "const locations = data.contact.locations.map((l) => ({ type: l.type, address: l.address }));",
+    change: "map each location into the trusted shape in one expression",
+  },
+  js_check_shape: {
+    before: "locations: data.contact.locations.map(/* … */),",
+    after: 'if (!Array.isArray(data.contact.locations)) throw new Error("bad manifest");\n// …\nlocations: data.contact.locations.map(/* … */),',
+    change: "check the shape before you trust it",
+  },
+  js_check_res_ok: {
+    before: "const res = await fetch(url);\nreturn parseManifest(await res.text());",
+    after: "const res = await fetch(url);\nif (!res.ok) throw new Error(`relay returned ${res.status}`);\nreturn parseManifest(await res.text());",
+    change: "a 503 still resolves — check res.ok yourself",
+  },
+  js_read_body_once: {
+    before: "console.log(await res.text());\nreturn parseManifest(await res.text());",
+    after: "const text = await res.text();\nreturn parseManifest(text);",
+    change: "read the body once and keep it",
+  },
+  js_status_in_error: {
+    before: 'if (!res.ok) throw new Error("fetch failed");',
+    after: "if (!res.ok) throw new Error(`relay returned ${res.status}`);",
+    change: "the error says what the relay answered",
+  },
+  js_throw_not_false: {
+    before: "function validateLocation(loc, safeDistricts) {\n  return safeDistricts.some((d) => loc.address.includes(d));\n}",
+    after: "function validateLocation(loc, safeDistricts) {\n  if (safeDistricts.some((d) => loc.address.includes(d))) return;\n  throw new Error(`address \"${loc.address}\" is outside safe districts - possible tamper`);\n}",
+    change: "a tampered address throws — a false is too easy to ignore",
+  },
+  js_some_for_any: {
+    before: "let found = false;\nfor (const d of safeDistricts) {\n  if (loc.address.includes(d)) found = true;\n}\nif (found) return;",
+    after: "if (safeDistricts.some((d) => loc.address.includes(d))) return;",
+    change: "some() asks the question directly — no flag to set or forget",
+  },
 };

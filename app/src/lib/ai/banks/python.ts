@@ -1,6 +1,6 @@
 // ── Maya's answer banks · Python ──
 // Same story beats and stakes as the Go banks in ../engine.ts, teaching Python
-// and agreeing with src/data/challenges/python/act-1.ts, act-2.ts + act-3.ts. When the interpreter
+// and agreeing with src/data/challenges/python/act-1.ts, act-2.ts + act-3.ts (Act IV lives in ./python-act4.ts). When the interpreter
 // can't load (offline), the engine falls back to these codePatterns — so each
 // step's ||COMPLETE|| pattern recognizes a genuinely correct program, and the
 // patterns above it catch the classic mistakes first (first match wins).
@@ -8,6 +8,7 @@
 import { tokenize } from "@/lib/python/tokenizer";
 import { blockAt, defBody, maskPy } from "@/lib/game/zen-python";
 import type { CodePattern, OutputPattern, StepBank } from "./types";
+import { PYTHON_ACT4_BANKS } from "./python-act4";
 
 // ══════════════════════════════════════════════════════════════
 //  Shape helpers
@@ -3720,4 +3721,5 @@ export const PYTHON_BANKS: Record<string, StepBank> = {
   "chapter-09:hail": ch09Hail,
   "chapter-09:first": ch09First,
   "chapter-09:timeout": ch09Timeout,
+  ...PYTHON_ACT4_BANKS,
 };

@@ -3473,6 +3473,1577 @@ const ch09TimeoutBank: StepBank = {
   deflections: ["not now. the extraction window is closing.", "later. a deadline first, then we talk."],
 };
 
+// ══════════════════════════════════════════════════════════════
+//  Act IV — SENSOR SWEEP · COUNTDOWN CLOCK · CONTACT RETRIEVAL
+// ══════════════════════════════════════════════════════════════
+// Locks, atomics, time, JSON and an HTTP client. Most of the mistakes compile
+// and run — a value receiver, a live slice handed out, a 503 read as success —
+// so the patterns read method bodies and the output, not just the imports.
+
+/** Body of a method `func (r T) name(...)`, comments stripped. */
+function goMethodBody(code: string, name: string): string | null {
+  const src = stripGoComments(code);
+  const m = new RegExp(`func\\s*\\([^)]*\\)\\s*${name}\\s*\\(`).exec(src);
+  if (!m) return null;
+  const open = src.indexOf("{", m.index + m[0].length);
+  return open === -1 ? null : braceBody(src, open);
+}
+
+/** Field block of `type name struct { ... }`, comments stripped. */
+function goStructBody(code: string, name: string): string | null {
+  const src = stripGoComments(code);
+  const m = new RegExp(`type\\s+${name}\\s+struct\\s*\\{`).exec(src);
+  return m ? braceBody(src, m.index + m[0].length - 1) : null;
+}
+
+/** A method on `type` declared with a value receiver — `func (s SensorLog) Record`. */
+function valueReceiverOn(code: string, type: string): boolean {
+  return new RegExp(`func\\s*\\(\\s*\\w*\\s+${type}\\s*\\)`).test(stripGoComments(code));
+}
+
+/** Does a body Lock without `defer ...Unlock()` straight after? */
+function lockWithoutDeferredUnlock(body: string): boolean {
+  return /\.Lock\(\)/.test(body) && !/\.Lock\(\)\s*(;|\n)\s*defer\s+[\w.]+\.Unlock\(\)/.test(body);
+}
+
+/** An import that nothing uses yet — go refuses to compile it. */
+function unusedImport(code: string, paths: string[]): boolean {
+  const src = stripGoComments(code);
+  return paths.some((p) => {
+    if (!src.includes(`"${p}"`)) return false;
+    const name = p.split("/").pop()!;
+    return !new RegExp(`\\b${name}\\.`).test(src.replace(/"[^"\n]*"/g, '""'));
+  });
+}
+
+// Chapter 10: Step 0 — Scaffold
+const ch10ScaffoldBank = helloScaffoldBank({
+  intro:
+    "the corridor's sensor grid sees everything between me and the exit. tap its feeds and i see it too. wake the tap — print `Hello World`. `sync` comes in with the lock, next step.",
+  correct: "tap's live. ten sensor feeds scrolling past, all writing to one log. that's going to be a problem.\n\n||COMPLETE||",
+  room: {
+    keywords: ["sensor", "grid", "corridor", "sweep team"],
+    response: "ten sensors down the exit corridor, one shared log. a sweep team walks it on a timer. terminal first, then we get inside the log.",
+  },
+  extraPatterns: [
+    {
+      match: (code) => unusedImport(code, ["sync", "sync/atomic", "sort"]),
+      response:
+        "go won't compile an import you don't use. drop `sync` for now — just `import \"fmt\"`. it comes in with the lock.",
+    },
+  ],
+});
+
+// Chapter 10: Step 1 — The lock
+const ch10LockBank: StepBank = {
+  intro:
+    "ten sensors are about to write into one log at the same time — if two land at once, one of them vanishes. give the log a door that lets one writer in at a time: a `SensorLog` struct, `mu sync.Mutex` right above `entries []string`, and `Record` and `Count` methods on `*SensorLog` that lock first and `defer` the unlock.",
+
+  conceptFAQ: [
+    {
+      keywords: ["passes lock by value", "copies lock", "lock by value", "go vet", "vet"],
+      response:
+        "vet caught a copied lock. a method with a plain `SensorLog` receiver gets a copy of the whole struct — the mutex included. two locks guard nothing. put a `*` on the receiver: `func (s *SensorLog) Record(...)`.",
+    },
+    {
+      keywords: ["deadlock", "asleep", "frozen", "hangs", "stuck"],
+      response:
+        "a Lock with no Unlock. the next caller waits for a lock nobody will ever hand back, and when every goroutine is waiting go stops the program. `defer s.mu.Unlock()` on the line after `s.mu.Lock()`.",
+    },
+    {
+      keywords: ["struct", "type sensorlog", "fields", "what is a struct"],
+      response:
+        "a struct groups named fields into one type. `type SensorLog struct { mu sync.Mutex; entries []string }` — one value that carries both the lock and the data it guards.",
+    },
+    {
+      keywords: ["method", "receiver", "(s *sensorlog)", "what is a method"],
+      response:
+        "a method is a function attached to a type. the bit before the name, `(s *SensorLog)`, is the receiver — inside, `s` is the log the method was called on. `log.Record(\"x\")` runs Record with `s` set to log.",
+    },
+    {
+      keywords: ["pointer", "*sensorlog", "value receiver", "why the star", "why *"],
+      response:
+        "a plain receiver gets a copy of the struct — and a copy of the mutex. the append lands in the copy and disappears when the method returns. `*SensorLog` means every call works on the one real log.",
+    },
+    {
+      keywords: ["mutex", "lock", "what is a lock"],
+      response:
+        "a mutex is a lock. `Lock()` waits until nobody else holds it, then it's yours. `Unlock()` hands it back. only one goroutine is ever between the two.",
+    },
+    {
+      keywords: ["defer", "why defer", "unlock"],
+      response:
+        "`defer s.mu.Unlock()` runs when the method returns — any return, even a panic. write it on the line after Lock and the lock always gets handed back.",
+    },
+    {
+      keywords: ["which data", "guards", "guard", "how does go know"],
+      response:
+        "it doesn't. that's a promise you keep: `mu` sits right above the fields it guards, and you only touch them while you hold it.",
+    },
+    {
+      keywords: ["count", "len", "why lock count", "read"],
+      response:
+        "reads need the lock too. if Count reads the slice while Record is halfway through an append, it can see a log that's mid-change. lock, defer unlock, `return len(s.entries)`.",
+    },
+    {
+      keywords: ["&sensorlog", "&", "log :="],
+      response:
+        "the terminal makes the log with `&SensorLog{}` — a pointer to a fresh, empty log. the zero value of a mutex is an unlocked mutex, so there's nothing else to set up.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "add `\"sync\"` to the imports. then `type SensorLog struct { mu sync.Mutex; entries []string }`, and two methods on `*SensorLog`: Record appends, Count returns `len(s.entries)`. both start with `s.mu.Lock()` and `defer s.mu.Unlock()`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => valueReceiverOn(code, "SensorLog"),
+      response:
+        "`(s SensorLog)` — a value receiver. every call gets a copy of the log, lock and all. Record appends to the copy, the copy is thrown away, and the real log stays empty. put a `*` on it: `func (s *SensorLog) Record(entry string)`.",
+    },
+    {
+      match: (code) => {
+        const bodies = [goMethodBody(code, "Record"), goMethodBody(code, "Count")].filter((b): b is string => b !== null);
+        return bodies.some((b) => /\.Lock\(\)/.test(b) && !/\.Unlock\(\)/.test(b));
+      },
+      response:
+        "you lock and never unlock. the second Record waits forever for a lock nobody hands back — the whole terminal freezes. `defer s.mu.Unlock()` on the line straight after `s.mu.Lock()`.",
+    },
+    {
+      match: (code) => {
+        const bodies = [goMethodBody(code, "Record"), goMethodBody(code, "Count")].filter((b): b is string => b !== null);
+        return bodies.some((b) => /\.Unlock\(\)/.test(b) && lockWithoutDeferredUnlock(b));
+      },
+      response:
+        "the unlock's at the end instead of deferred. it works today — until someone adds an early return and the lock never comes back. `defer s.mu.Unlock()` right after the Lock.",
+    },
+    {
+      match: (code) => {
+        const struct = goStructBody(code, "SensorLog");
+        return struct !== null && !/sync\.(RW)?Mutex/.test(struct);
+      },
+      response:
+        "the struct has no lock in it. add `mu sync.Mutex` as the first field, right above `entries []string` — and `\"sync\"` to the imports.",
+    },
+    {
+      match: (code) => {
+        const struct = goStructBody(code, "SensorLog");
+        const record = goMethodBody(code, "Record");
+        const count = goMethodBody(code, "Count");
+        return (
+          struct !== null &&
+          /sync\.Mutex/.test(struct) &&
+          record !== null &&
+          count !== null &&
+          !valueReceiverOn(code, "SensorLog") &&
+          /append\(/.test(record) &&
+          /len\(/.test(count) &&
+          [record, count].every((b) => /\.Lock\(\)/.test(b) && /defer\s+[\w.]+\.Unlock\(\)/.test(b))
+        );
+      },
+      response:
+        "three entries, one lock. only one writer gets through that door at a time now, and the lock always comes back.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goStructBody(code, "SensorLog") === null,
+      response: "start with the struct: `type SensorLog struct { mu sync.Mutex; entries []string }`.",
+    },
+    {
+      match: (code) => goMethodBody(code, "Record") === null,
+      response: "now `func (s *SensorLog) Record(entry string)` — lock, defer unlock, `s.entries = append(s.entries, entry)`.",
+    },
+    {
+      match: (code) => goMethodBody(code, "Count") === null,
+      response: "and `func (s *SensorLog) Count() int` — lock, defer unlock, `return len(s.entries)`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => /entries:\s*0\b/.test(output),
+      response:
+        "zero entries — every Record went into a copy of the log. that's a value receiver: `(s SensorLog)`. make it `(s *SensorLog)` on both methods.",
+    },
+  ],
+
+  correctResponse:
+    "three entries, one lock. only one writer gets through that door at a time now, and the lock always comes back.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. the terminal records three entries and should print `entries: 3`.",
+    "the struct holds a mutex and a slice. Record and Count both lock, defer the unlock, then touch the slice.",
+  ],
+
+  rushDialogue: ["hurry. lock, defer unlock, append."],
+
+  stuckResponses: [
+    "`type SensorLog struct { mu sync.Mutex; entries []string }`, then `func (s *SensorLog) Record(entry string) { s.mu.Lock(); defer s.mu.Unlock(); s.entries = append(s.entries, entry) }` — Count is the same shape with `return len(s.entries)`.",
+    "two lines open every method that touches the log: `s.mu.Lock()` and `defer s.mu.Unlock()`. and the receiver is `*SensorLog`, star included.",
+  ],
+
+  deflections: ["not now. lock the log first.", "later. one door, one writer."],
+};
+
+// Chapter 10: Step 2 — Ten writers
+const ch10SweepBank: StepBank = {
+  intro:
+    "all ten sensors report at the same moment, and if one report goes missing i walk into a corridor i think is empty. write `sweep(log, sensors)`: one goroutine per sensor, each recording `sensor 01: clear` through `sensor 10: clear` with `Record`, and a WaitGroup so sweep only returns once every one is in.",
+
+  conceptFAQ: [
+    {
+      keywords: ["chapter 8", "same as before", "cutall", "difference"],
+      response:
+        "almost the same fan-out. in chapter 8 each goroutine had its own slot. here they all append to one growing slice — that's why Record holds the lock.",
+    },
+    {
+      keywords: ["without the lock", "race", "what goes wrong", "lost"],
+      response:
+        "two goroutines read the same slice, both append, both write it back. the last one wins and the other entry is gone. nothing crashes. writes just vanish.",
+    },
+    {
+      keywords: ["%02d", "two digits", "pad", "zero", "01"],
+      response: "`fmt.Sprintf(\"sensor %02d: clear\", id)` — `%02d` pads the number to two digits with a zero.",
+    },
+    {
+      keywords: ["waitgroup", "wait group", "done", "wait"],
+      response:
+        "`var wg sync.WaitGroup`. `wg.Add(1)` before each `go`, `defer wg.Done()` first thing inside, `wg.Wait()` after the loop. sweep returns only when the count is back to zero.",
+    },
+    {
+      keywords: ["entries", "append directly", "log.entries"],
+      response:
+        "don't touch `log.entries` from sweep. Record holds the lock; reaching around it skips the lock entirely. call `log.Record(...)`.",
+    },
+    {
+      keywords: ["start at 1", "1 to 10", "loop", "from one"],
+      response: "the sensors are numbered from one: `for i := 1; i <= sensors; i++`.",
+    },
+    {
+      keywords: ["pass", "id", "argument", "loop variable"],
+      response:
+        "hand each goroutine its number: `go func(id int) { ... }(i)`. it owns its copy and the signature says what it depends on.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "`var wg sync.WaitGroup`, then `for i := 1; i <= sensors; i++ { wg.Add(1); go func(id int) { defer wg.Done(); log.Record(fmt.Sprintf(\"sensor %02d: clear\", id)) }(i) }`, then `wg.Wait()`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => goroutineBodies(goFuncBody(code, "sweep") ?? "").some((b) => /\.Add\(/.test(b)),
+      response:
+        "`wg.Add(1)` is inside the goroutine. Wait can look before any of them have counted themselves, see zero, and return early. add before you launch — the line above `go`.",
+    },
+    {
+      match: (code) => /\.entries\b/.test(goFuncBody(code, "sweep") ?? ""),
+      response:
+        "sweep is reaching into `log.entries` — around the lock, not through it. ten goroutines appending with no lock lose writes. call `log.Record(...)` and let the method lock.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "sweep");
+        return body !== null && /\.Record\(/.test(body) && !/\bgo\s/.test(body);
+      },
+      response:
+        "one sensor after another — right count, but the sensors don't report one at a time, they report at once. one goroutine per sensor: `go func(id int) { ... }(i)`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "sweep");
+        return body !== null && /\bgo\s/.test(body) && !/\.Wait\(\)/.test(body);
+      },
+      response:
+        "nothing waits, so sweep returns before the sensors report and the count comes up short. `wg.Wait()` after the loop.",
+    },
+    {
+      match: (code) => /\w+\s+sync\.WaitGroup\s*[,)]/.test(stripGoComments(code)),
+      response:
+        "you're passing the WaitGroup by value — Done lands on a copy and Wait never returns. keep it inside sweep, or pass `&wg`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "sweep");
+        if (body === null) return false;
+        const gs = goroutineBodies(body);
+        return (
+          /sync\.WaitGroup/.test(body) &&
+          /\.Add\(/.test(outsideGoroutines(body)) &&
+          /\.Wait\(\)/.test(body) &&
+          gs.length > 0 &&
+          gs.every((g) => /\.Done\(\)/.test(g) && /\.Record\(/.test(g))
+        );
+      },
+      response:
+        "ten sensors, ten entries, not one lost. they all hit the log at once and the lock let them through single file.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "sweep") === null,
+      response: "write `func sweep(log *SensorLog, sensors int)` above main.",
+    },
+    {
+      match: (code) => !/sync\.WaitGroup/.test(goFuncBody(code, "sweep") ?? ""),
+      response: "sweep needs something that counts the goroutines home: `var wg sync.WaitGroup`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("mirror torn"),
+      response:
+        "writes went missing. either sweep returned before the goroutines finished — `wg.Add(1)` before each `go`, `wg.Wait()` after the loop — or something appended around the lock instead of through Record.",
+    },
+    {
+      match: (output) => /entries:\s*0\b/.test(output),
+      response: "zero entries. sweep returned before a single sensor reported — `wg.Wait()` after the loop.",
+    },
+  ],
+
+  correctResponse:
+    "ten sensors, ten entries, not one lost. they all hit the log at once and the lock let them through single file.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. the terminal wants `entries: 10` then `mirror intact: no writes lost`.",
+    "one goroutine per sensor, each calls Record, and a WaitGroup holds sweep until they're all in.",
+  ],
+
+  rushDialogue: ["the sweep team's on the grid. add, go, done, wait."],
+
+  stuckResponses: [
+    "`var wg sync.WaitGroup; for i := 1; i <= sensors; i++ { wg.Add(1); go func(id int) { defer wg.Done(); log.Record(fmt.Sprintf(\"sensor %02d: clear\", id)) }(i) }; wg.Wait()`.",
+    "you already wrote the hard part. Record locks. sweep just launches ten goroutines that call it, and waits.",
+  ],
+
+  deflections: ["not now. ten sensors, one log.", "later. get every report in first."],
+};
+
+// Chapter 10: Step 3 — Snapshot
+const ch10SnapshotBank: StepBank = {
+  intro:
+    "reeves needs to read the mirror while the sensors are still writing to it. she gets a frozen, ordered copy — never the live log. write `Snapshot()` on `*SensorLog`: lock, make a new slice, `copy` the entries into it, `sort.Strings` the copy, return it.",
+
+  conceptFAQ: [
+    {
+      keywords: ["return s.entries", "why not return", "live", "alias"],
+      response:
+        "that hands out the live slice. the caller would be reading memory ten goroutines are still writing, and anything they change lands in your log. kira's encoder bug, pointed the other way.",
+    },
+    {
+      keywords: ["copy", "how do i copy", "make"],
+      response:
+        "`out := make([]string, len(s.entries))` then `copy(out, s.entries)`. make it the right length first — copy only fills the slots that already exist.",
+    },
+    {
+      keywords: ["empty", "nothing printed", "make([]string, 0)", "zero length"],
+      response:
+        "copy copies as many items as the shorter slice holds. `make([]string, 0)` has no room, so nothing goes in. use `len(s.entries)` as the length.",
+    },
+    {
+      keywords: ["sort", "sort.strings", "order", "why sort"],
+      response:
+        "goroutines finish in whatever order the scheduler likes. `sort.Strings(out)` puts the copy in order — the same output every run. add `\"sort\"` to the imports.",
+    },
+    {
+      keywords: ["sort s.entries", "sort the log", "sort in place"],
+      response: "sort the copy, not the log. reading the mirror shouldn't rearrange it for everyone else.",
+    },
+    {
+      keywords: ["tampered", "sensor 00"],
+      response:
+        "the terminal writes `sensor 00: TAMPERED` into the first snapshot, then takes a second one. if that line shows up, the two snapshots share memory with the log — you handed out the live slice.",
+    },
+    {
+      keywords: ["lock", "why lock", "read"],
+      response: "the copy has to be taken while you hold the lock, or a sensor can append halfway through and you copy a log that's mid-change.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "`func (s *SensorLog) Snapshot() []string { s.mu.Lock(); defer s.mu.Unlock(); out := make([]string, len(s.entries)); copy(out, s.entries); sort.Strings(out); return out }`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /return\s+\w+\.entries\b/.test(goMethodBody(code, "Snapshot") ?? ""),
+      response:
+        "your Snapshot returns `s.entries` — the live log. reeves would be reading memory the sensors are still writing, and anything she changes lands in your log. make a fresh slice and `copy` into it.",
+    },
+    {
+      match: (code) => /sort\.(Strings|Slice)\(\s*\w+\.entries\b/.test(goMethodBody(code, "Snapshot") ?? ""),
+      response:
+        "you're sorting the live log. a read shouldn't reorder the shared data. sort your copy instead: `sort.Strings(out)`.",
+    },
+    {
+      match: (code) => /:=\s*\w+\.entries\s*$/m.test(goMethodBody(code, "Snapshot") ?? ""),
+      response:
+        "`out := s.entries` doesn't copy anything — both names point at the same memory. `out := make([]string, len(s.entries))`, then `copy(out, s.entries)`.",
+    },
+    {
+      match: (code) => /make\(\s*\[\]string\s*,\s*0\s*\)/.test(goMethodBody(code, "Snapshot") ?? ""),
+      response:
+        "`make([]string, 0)` has no room, and copy only fills slots that exist — so nothing gets copied. make it `len(s.entries)` long.",
+    },
+    {
+      match: (code) => {
+        const body = goMethodBody(code, "Snapshot");
+        return body !== null && /copy\(/.test(body) && !/\.Lock\(\)/.test(body);
+      },
+      response: "the copy is taken without the lock. a sensor can append halfway through. lock first, defer the unlock, then copy.",
+    },
+    {
+      match: (code) => {
+        const body = goMethodBody(code, "Snapshot");
+        return (
+          body !== null &&
+          /\.Lock\(\)/.test(body) &&
+          /\bcopy\(/.test(body) &&
+          /sort\.Strings\(/.test(body) &&
+          !/return\s+\w+\.entries\b/.test(body) &&
+          !/sort\.Strings\(\s*\w+\.entries/.test(body)
+        );
+      },
+      response:
+        "two snapshots, both clean, both in order — and the tamper never reached the log. reeves has her own copy now. the sensors can keep writing.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goMethodBody(code, "Snapshot") === null,
+      response: "write `func (s *SensorLog) Snapshot() []string` — a method on the log, pointer receiver.",
+    },
+    {
+      match: (code) => !/sort\.Strings\(/.test(stripGoComments(code)),
+      response: "sort the copy before you return it: `sort.Strings(out)`, and `\"sort\"` in the imports.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("TAMPERED"),
+      response:
+        "`sensor 00: TAMPERED` — the terminal's write to the first snapshot reached the log. you handed out the live slice. make a new one and `copy` into it.",
+    },
+    {
+      match: (output) => output.includes("entries: 10") && !output.includes("sensor 01: clear"),
+      response:
+        "the snapshot came back empty. copy only fills slots that exist — `make([]string, len(s.entries))`, not length zero.",
+    },
+    {
+      match: (output) => {
+        const lines = output.split("\n").filter((l) => /^sensor \d\d: clear$/.test(l));
+        return lines.length === 10 && lines.join("\n") !== [...lines].sort().join("\n");
+      },
+      response: "all ten are there, but out of order. `sort.Strings(out)` before you return the copy.",
+    },
+  ],
+
+  correctResponse:
+    "two snapshots, both clean, both in order — and the tamper never reached the log. reeves has her own copy now. the sensors can keep writing.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `entries: 10`, then `sensor 01: clear` through `sensor 10: clear` in order, then `grid mirror: STABLE`.",
+    "lock, make a slice the right length, copy, sort the copy, return it.",
+  ],
+
+  rushDialogue: ["hurry. lock, make, copy, sort."],
+
+  stuckResponses: [
+    "`s.mu.Lock()`, `defer s.mu.Unlock()`, `out := make([]string, len(s.entries))`, `copy(out, s.entries)`, `sort.Strings(out)`, `return out`.",
+    "never hand out `s.entries` itself. reeves gets her own slice, filled while you hold the lock.",
+  ],
+
+  deflections: ["not now. reeves is waiting on the mirror.", "later. copy first."],
+};
+
+// Chapter 10: Step 4 — Pulse count
+const ch10PulseBank: StepBank = {
+  intro:
+    "every sensor fires a thousand pulses, and the mirror only counts as true if not one goes missing. write `pulse(total, sensors, readings)`: one goroutine per sensor, each adding its readings to the shared counter with `atomic.AddInt64(total, 1)` — no mutex — and wait for them all.",
+
+  conceptFAQ: [
+    {
+      keywords: ["*total++", "total++", "why isn't", "increment", "plus plus"],
+      response:
+        "`*total++` is three steps — read, add one, write back. two goroutines can both read 41 and both write 42. a pulse vanishes and nothing tells you.",
+    },
+    {
+      keywords: ["atomic", "addint64", "what does atomic"],
+      response:
+        "`atomic.AddInt64(total, 1)` does the read, add and write as one step the cpu won't split. no lock, nobody waits, nothing lost. import `\"sync/atomic\"`.",
+    },
+    {
+      keywords: ["mutex", "why not lock", "lock again"],
+      response:
+        "a mutex would be correct. but one number is exactly what atomics are for. the rule: a single counter gets an atomic, anything with more than one moving part gets a mutex.",
+    },
+    {
+      keywords: ["loadint64", "read", "load", "read it back"],
+      response: "read it with `atomic.LoadInt64(&total)`. atomic writes next to a plain read is still a race.",
+    },
+    {
+      keywords: ["&total", "pointer", "*int64", "cannot use"],
+      response:
+        "pulse already gets a pointer, `total *int64`. pass it straight in: `atomic.AddInt64(total, 1)` — no `&`, it's already an address.",
+    },
+    {
+      keywords: ["7500", "second", "recount", "3, 2500"],
+      response: "the terminal runs pulse twice — ten sensors of a thousand, then three of 2500. use the parameters, not the numbers from the first run.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "chapter 8's fan-out: `var wg sync.WaitGroup`, then per sensor `wg.Add(1)` and `go func() { defer wg.Done(); for r := 0; r < readings; r++ { atomic.AddInt64(total, 1) } }()`. then `wg.Wait()`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /\*\w+\s*(\+\+|\+=)/.test(goFuncBody(code, "pulse") ?? ""),
+      response:
+        "`*total++` is read, add, write — three steps ten goroutines interleave, and pulses vanish. `atomic.AddInt64(total, 1)` does it in one. import `\"sync/atomic\"`.",
+    },
+    {
+      match: (code) => /atomic\.AddInt64\(\s*&\w+/.test(goFuncBody(code, "pulse") ?? ""),
+      response:
+        "`total` is already a pointer — `total *int64`. pass it as it is: `atomic.AddInt64(total, 1)`.",
+    },
+    {
+      match: (code) => /\b(10000|7500|1000)\b/.test(goFuncBody(code, "pulse") ?? ""),
+      response:
+        "that's a number from the terminal's run baked into pulse. the recount uses different ones. work from `sensors` and `readings`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "pulse");
+        return body !== null && /\bgo\s/.test(body) && !/\.Wait\(\)/.test(body);
+      },
+      response: "nothing waits for the sensors. pulse returns with the count half-done. `wg.Wait()` after the loop.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "pulse");
+        return body !== null && /atomic\.AddInt64\(/.test(body) && /\.Lock\(\)/.test(body);
+      },
+      response:
+        "atomic and a mutex both — one is enough. for a single counter it's the atomic. drop the lock.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "pulse");
+        if (body === null) return false;
+        const gs = goroutineBodies(body);
+        return (
+          /\.Add\(/.test(outsideGoroutines(body)) &&
+          /\.Wait\(\)/.test(body) &&
+          gs.length > 0 &&
+          gs.every((g) => /\.Done\(\)/.test(g) && /atomic\.AddInt64\(/.test(g))
+        );
+      },
+      response:
+        "ten thousand pulses, ten thousand counted. and the recount came out exact too. not one lost, no lock, nobody waiting. the grid image is whole.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "pulse") === null,
+      response: "write `func pulse(total *int64, sensors, readings int)` above main.",
+    },
+    {
+      match: (code) => !/atomic\.AddInt64\(/.test(stripGoComments(code)),
+      response: "each pulse goes through `atomic.AddInt64(total, 1)`. import `\"sync/atomic\"`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("grid image: TORN"),
+      response:
+        "pulses went missing. either a plain `*total++` raced — use `atomic.AddInt64(total, 1)` — or pulse returned before every sensor finished. `wg.Wait()` after the loop.",
+    },
+    {
+      match: (output) => output.includes("grid image: COMPLETE") && !output.includes("readings: 7500"),
+      response:
+        "the first run is right and the recount isn't. something in pulse depends on the first run's numbers. use `sensors` and `readings` for everything.",
+    },
+  ],
+
+  correctResponse:
+    "ten thousand pulses, ten thousand counted. and the recount came out exact too. not one lost, no lock, nobody waiting. the grid image is whole.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `readings: 10000`, `grid image: COMPLETE`, then the recount, `readings: 7500`.",
+    "one goroutine per sensor, an inner loop of `atomic.AddInt64(total, 1)`, and a WaitGroup to wait for them all.",
+  ],
+
+  rushDialogue: ["the grid's recalibrating. atomic, not ++."],
+
+  stuckResponses: [
+    "`var wg sync.WaitGroup; for i := 0; i < sensors; i++ { wg.Add(1); go func() { defer wg.Done(); for r := 0; r < readings; r++ { atomic.AddInt64(total, 1) } }() }; wg.Wait()`.",
+    "one number, many writers. that's an atomic. `atomic.AddInt64(total, 1)` can't lose a pulse.",
+  ],
+
+  deflections: ["not now. count the pulses.", "later. the grid image first."],
+};
+
+// Chapter 10.2: Step 0 — Scaffold
+const ch10_2ScaffoldBank = helloScaffoldBank({
+  intro:
+    "ghost's countdown started when i left the cell, and i don't trust its seconds anymore. wake the hub's clock terminal so i can check the math myself — print `Hello World`. `time` comes in next step.",
+  correct: "hub terminal's up. a wall of raw timestamps, and a countdown i'm not going to believe until i've done the sums.\n\n||COMPLETE||",
+  room: {
+    keywords: ["countdown", "ghost", "clock", "twelve hours", "deadline"],
+    response: "twelve hours from the breach, ghost says. the grid logged something forty minutes in the future. terminal first, then we do the arithmetic ourselves.",
+  },
+  extraPatterns: [
+    {
+      match: (code) => unusedImport(code, ["time"]),
+      response: "go won't compile an import you don't use. drop `time` for now — just `import \"fmt\"`. it comes in next step.",
+    },
+  ],
+});
+
+// Chapter 10.2: Step 1 — Parse
+const ch10_2ParseBank: StepBank = {
+  intro:
+    "the hub logs every event as a raw stamp, and i can't trust one of them until i've read it as a real time myself. write `parseGhostTime(s)` returning `(time.Time, error)`: `time.Parse` with go's reference layout `\"2006-01-02 15:04:05\"`, and the error back when a stamp doesn't fit.",
+
+  conceptFAQ: [
+    {
+      keywords: ["%y", "%m", "%d", "strftime", "yyyy", "format codes"],
+      response:
+        "go doesn't use `%Y-%m-%d`. it describes a layout by writing one fixed moment in it — `2006-01-02 15:04:05`. a `%` in a go layout is just a percent sign, so nothing matches.",
+    },
+    {
+      keywords: ["2006", "reference", "why 2006", "magic", "01-02"],
+      response:
+        "go's reference moment is Mon Jan 2 15:04:05 2006 — month 1, day 2, hour 15, minute 4, second 5, year 6. count them: 1 2 3 4 5 6. write that moment the way your stamps look and go learns the shape.",
+    },
+    {
+      keywords: ["15", "3pm", "03", "24 hour", "hour"],
+      response:
+        "`15` means a 24-hour hour. `03` or `3` means 12-hour, and needs `PM` somewhere to make sense. ghost's stamps say `15:10`, so the layout says `15:04:05`.",
+    },
+    {
+      keywords: ["what does time.parse", "returns", "two values", "error"],
+      response: "`time.Parse` gives back two things, like `strconv.Atoi`: the time and an error. `t, err := time.Parse(layout, s)`.",
+    },
+    {
+      keywords: ["time.time{}", "zero time", "return when it fails", "fails"],
+      response: "on failure return `time.Time{}, err` — the zero time, and the reason. the caller checks err before using the time.",
+    },
+    {
+      keywords: ["format", "jan 2", "3:04 pm", "how does the terminal print"],
+      response:
+        "`t.Format(\"Jan 2, 3:04 PM\")` — the same reference moment written the way you want it out. parse and format speak the same language.",
+    },
+    {
+      keywords: ["time.datetime", "datetime", "constant"],
+      response: "`time.DateTime` is exactly this layout, built in. the terminal wants to see you write the layout yourself this once, so spell it out.",
+    },
+    {
+      keywords: ["utc", "timezone", "zone"],
+      response: "a stamp with no zone parses as UTC. every stamp ghost writes is in the same zone, so the gaps come out right.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "import `\"time\"`, then `func parseGhostTime(s string) (time.Time, error) { t, err := time.Parse(\"2006-01-02 15:04:05\", s); if err != nil { return time.Time{}, err }; return t, nil }`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /%[YmdHMS]/.test(code),
+      response:
+        "`%Y-%m-%d` is how other languages spell a layout. go reads it literally and nothing matches. write the reference moment instead: `\"2006-01-02 15:04:05\"`.",
+    },
+    {
+      match: (code) => /YYYY|yyyy|hh:mm|HH:MM/.test(code),
+      response: "go doesn't use `YYYY-MM-DD` either. its layout is a real moment: `\"2006-01-02 15:04:05\"`.",
+    },
+    {
+      match: (code) => /"2006-02-01/.test(code),
+      response: "month and day are swapped. the reference is january second: month `01`, then day `02` — `\"2006-01-02 15:04:05\"`.",
+    },
+    {
+      match: (code) => /"2006-01-02 0?3:04:05"/.test(code),
+      response:
+        "`03` is a 12-hour hour, so `15:10` doesn't fit. ghost writes 24-hour times: `15:04:05`.",
+    },
+    {
+      match: (code) => /,\s*_\s*:?=\s*time\.Parse\(/.test(goFuncBody(code, "parseGhostTime") ?? ""),
+      response:
+        "you're dropping the error with `_`. a bad stamp comes back as the zero time and nobody knows. return it: `if err != nil { return time.Time{}, err }`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "parseGhostTime");
+        return (
+          body !== null &&
+          /time\.Parse\(/.test(body) &&
+          /2006-01-02 15:04:05|time\.DateTime|\b[a-zA-Z]\w*Layout\b/.test(code) &&
+          (/\breturn\s+time\.Parse\(/.test(body) || (/err\s*!=\s*nil/.test(body) && /return[^\n]*,\s*err\b/.test(body)))
+        );
+      },
+      response:
+        "two thirty in the morning, ten past three in the afternoon, and the bad stamp thrown out. i'm reading ghost's clock myself now.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "parseGhostTime") === null,
+      response: "write `func parseGhostTime(s string) (time.Time, error)` above main.",
+    },
+    {
+      match: (code) => !/time\.Parse\(/.test(stripGoComments(code)),
+      response: "the parsing is `time.Parse(layout, s)` — import `\"time\"`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("Jan 1, 12:00 AM"),
+      response:
+        "`Jan 1, 12:00 AM` is the zero time — the parse failed and you printed what came back anyway. check the layout: go wants the reference moment, `\"2006-01-02 15:04:05\"`.",
+    },
+    {
+      match: (output) => output.includes("Mar 15") && !output.includes("bad stamp rejected"),
+      response:
+        "the good stamps parse, but the bad one slipped through. parseGhostTime has to hand back the error from `time.Parse` — `return time.Time{}, err`.",
+    },
+  ],
+
+  correctResponse:
+    "two thirty in the morning, ten past three in the afternoon, and the bad stamp thrown out. i'm reading ghost's clock myself now.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `Mar 15, 2:30 AM`, `Mar 15, 3:10 PM`, then `bad stamp rejected`.",
+    "`time.Parse` with the reference layout, and pass the error back when the stamp doesn't fit.",
+  ],
+
+  rushDialogue: ["hurry. 2006-01-02 15:04:05."],
+
+  stuckResponses: [
+    "`t, err := time.Parse(\"2006-01-02 15:04:05\", s)`, then `if err != nil { return time.Time{}, err }`, then `return t, nil`.",
+    "the layout isn't a code, it's an example: the reference moment, written the way ghost writes times.",
+  ],
+
+  deflections: ["not now. read the stamps first.", "later. i need real times, not a display."],
+};
+
+// Chapter 10.2: Step 2 — Deadline
+const ch10_2DeadlineBank: StepBank = {
+  intro:
+    "twelve hours from the breach the doors seal for good. i need that exact moment, and how long i've got from wherever i'm standing. write `deadline(breach, hours)` — the breach plus that many hours — and `timeRemaining(now, dead)`, which says `5h30m remaining` (minutes always two digits) or `EXPIRED` once it's passed.",
+
+  conceptFAQ: [
+    {
+      keywords: ["mismatched types", "int and time.duration", "multiply", "time.duration("],
+      response:
+        "`hours` is an int and `time.Hour` is a Duration — go won't multiply different types. convert first: `time.Duration(hours) * time.Hour`.",
+    },
+    {
+      keywords: ["add hours", "add", "move forward"],
+      response:
+        "`breach.Add(time.Duration(hours) * time.Hour)`. Add returns a new time — it doesn't change breach. return what it gives you.",
+    },
+    {
+      keywords: ["sub", "gap", "difference", "between two times"],
+      response: "`dead.Sub(now)` gives a Duration — how far now is from the deadline. if it's `<= 0`, the deadline has passed.",
+    },
+    {
+      keywords: ["330", ".minutes()", "minutes too big", "% 60", "leftover"],
+      response:
+        "`.Minutes()` is the total — five and a half hours is 330 minutes. you want the minutes left over after the hours: `int(remaining.Minutes()) % 60`.",
+    },
+    {
+      keywords: ["two digits", "%02d", "0h2m", "pad"],
+      response: "`%02d` pads to two digits — `fmt.Sprintf(\"%dh%02dm remaining\", h, m)` gives `0h02m`.",
+    },
+    {
+      keywords: ["time.now", "now()", "real clock"],
+      response:
+        "not `time.Now()` — that's this terminal's clock, and ghost has been lying about it. use the `now` the terminal passes you.",
+    },
+    {
+      keywords: ["expired", "negative", "past"],
+      response: "check it first: `if remaining <= 0 { return \"EXPIRED\" }`. then everything after can assume there's time left.",
+    },
+    {
+      keywords: ["duration", "what is a duration"],
+      response:
+        "a Duration is a length of time — under the hood, a count of nanoseconds. `time.Hour`, `time.Minute` are durations, and a Duration can tell you its `.Hours()` and `.Minutes()`.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "`func deadline(breach time.Time, hours int) time.Time { return breach.Add(time.Duration(hours) * time.Hour) }`. then timeRemaining: `remaining := dead.Sub(now)`, EXPIRED if `<= 0`, else `fmt.Sprintf(\"%dh%02dm remaining\", int(remaining.Hours()), int(remaining.Minutes())%60)`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /time\.Now\(\)/.test(goFuncBody(code, "timeRemaining") ?? "") || /time\.Now\(\)/.test(goFuncBody(code, "deadline") ?? ""),
+      response:
+        "`time.Now()` is this terminal's clock — the one ghost has been bending. use the times the terminal hands you.",
+    },
+    {
+      match: (code) => /\bhours\s*\*\s*time\.Hour|time\.Hour\s*\*\s*hours\b/.test(goFuncBody(code, "deadline") ?? ""),
+      response:
+        "`hours * time.Hour` multiplies an int by a Duration — go won't. `time.Duration(hours) * time.Hour`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "deadline");
+        return body !== null && /\w+\.Add\(/.test(body) && /^\s*\w+\.Add\(/m.test(body);
+      },
+      response:
+        "`breach.Add(...)` on its own line throws the answer away — Add returns a new time and leaves breach alone. `return breach.Add(time.Duration(hours) * time.Hour)`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "timeRemaining") ?? "";
+        return /\.Minutes\(\)/.test(body) && !/%\s*60/.test(body) && !/\.Truncate\(|-\s*\w+\s*\*\s*60/.test(body);
+      },
+      response:
+        "`.Minutes()` on its own is the total — 330 for five and a half hours. take `% 60` for the minutes left after the hours: `int(remaining.Minutes()) % 60`.",
+    },
+    {
+      match: (code) => /%dh%dm/.test(goFuncBody(code, "timeRemaining") ?? ""),
+      response: "minutes need two digits — `0h02m`, not `0h2m`. `%02d` for the minutes.",
+    },
+    {
+      match: (code) => /\.Unix\(\)/.test(goFuncBody(code, "timeRemaining") ?? ""),
+      response: "no need for unix seconds. `dead.Sub(now)` is a Duration that already knows its hours and minutes.",
+    },
+    {
+      match: (code) => {
+        const dl = goFuncBody(code, "deadline");
+        const tr = goFuncBody(code, "timeRemaining");
+        return (
+          dl !== null &&
+          tr !== null &&
+          /time\.Duration\(\s*\w+\s*\)\s*\*\s*time\.Hour|time\.Hour\s*\*\s*time\.Duration\(/.test(dl) &&
+          /return\s+\w+\.Add\(/.test(dl) &&
+          /\.Sub\(/.test(tr) &&
+          /"EXPIRED"/.test(tr) &&
+          /%\s*60/.test(tr) &&
+          /%02d/.test(tr)
+        );
+      },
+      response:
+        "two thirty this afternoon. five and a half hours from nine, two minutes from twenty-eight past two, and expired by three. my own sums, not ghost's display.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "deadline") === null,
+      response: "write `func deadline(breach time.Time, hours int) time.Time` first.",
+    },
+    {
+      match: (code) => goFuncBody(code, "timeRemaining") === null,
+      response: "now `func timeRemaining(now, dead time.Time) string`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => /\d+h\d{3,}m/.test(output),
+      response:
+        "`5h330m` — that's total minutes, not the leftover. `int(remaining.Minutes()) % 60`.",
+    },
+    {
+      match: (output) => /\b\d+h\dm remaining/.test(output),
+      response: "minutes need two digits — `0h02m`. use `%02d`.",
+    },
+    {
+      match: (output) => /-\d+h|h-\d+m/.test(output) || (output.includes("remaining") && !output.includes("EXPIRED")),
+      response:
+        "a negative time left — the deadline's already passed and you still formatted it. `if remaining <= 0 { return \"EXPIRED\" }` first.",
+    },
+    {
+      match: (output) => output.split("\n")[0]?.includes("2:30 AM") ?? false,
+      response:
+        "the deadline came out as the breach itself. Add returns a new time — `return breach.Add(time.Duration(hours) * time.Hour)`.",
+    },
+  ],
+
+  correctResponse:
+    "two thirty this afternoon. five and a half hours from nine, two minutes from twenty-eight past two, and expired by three. my own sums, not ghost's display.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `Mar 15, 2:30 PM`, then `5h30m remaining`, `0h02m remaining`, `EXPIRED`, `1h30m remaining`.",
+    "deadline adds `time.Duration(hours) * time.Hour`. timeRemaining takes `dead.Sub(now)`, says EXPIRED at zero or below, else hours and leftover minutes.",
+  ],
+
+  rushDialogue: ["clock's ticking. Sub, then % 60."],
+
+  stuckResponses: [
+    "`return breach.Add(time.Duration(hours) * time.Hour)`. and `remaining := dead.Sub(now); if remaining <= 0 { return \"EXPIRED\" }; return fmt.Sprintf(\"%dh%02dm remaining\", int(remaining.Hours()), int(remaining.Minutes())%60)`.",
+    "a time minus a time is a Duration. a Duration knows its `.Hours()` and `.Minutes()`. the rest is formatting.",
+  ],
+
+  deflections: ["not now. how long have i got.", "later. the deadline first."],
+};
+
+// Chapter 10.2: Step 3 — Security log
+const ch10_2LogBank: StepBank = {
+  intro:
+    "the hub's raw log hides its gaps. laid out as minutes since the breach, a stolen hour jumps right off the screen. write `formatLog(events, times)`: parse `times[0]` as the start, then one `[+Nm] event` line per event, N whole minutes since the start. no events, empty string.",
+
+  conceptFAQ: [
+    {
+      keywords: ["two lists", "together", "times[i]", "walk"],
+      response: "`for i, event := range events` and read `times[i]` — the same position in both lists is the same event.",
+    },
+    {
+      keywords: ["whole minutes", "8.5", "float", "int("],
+      response: "`t.Sub(first).Minutes()` is a float — `8.5` for eight and a half. `int(...)` drops the half: `8`.",
+    },
+    {
+      keywords: ["build", "string", "result", "text"],
+      response: "start with `result := \"\"` and add `fmt.Sprintf(\"[+%dm] %s\\n\", diff, event)` each time round. return result at the end.",
+    },
+    {
+      keywords: ["empty", "nil", "no events", "index out of range"],
+      response: "check `len(events) == 0` first and return `\"\"` — with no events there's no `times[0]` to measure from.",
+    },
+    {
+      keywords: ["print", "println", "why return"],
+      response:
+        "formatLog returns the text; the terminal prints it. it builds every log before printing any — print from inside and your lines come out in the wrong place.",
+    },
+    {
+      keywords: ["previous", "since last", "gap between"],
+      response: "every line measures from the first event, not the one before it. parse `times[0]` once, then `t.Sub(first)` each time.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "`if len(events) == 0 { return \"\" }`, `first, _ := parseGhostTime(times[0])`, then for each event parse `times[i]`, `diff := int(t.Sub(first).Minutes())`, add `fmt.Sprintf(\"[+%dm] %s\\n\", diff, event)` to a result string.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /fmt\.Print/.test(goFuncBody(code, "formatLog") ?? ""),
+      response:
+        "formatLog is printing instead of returning. the terminal builds every log first and prints them after — your lines land out of order. build a string and `return` it.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "formatLog");
+        return body !== null && /\btimes\[0\]/.test(body) && !/len\(\s*(events|times)\s*\)/.test(body);
+      },
+      response:
+        "an empty log has no `times[0]` — reading it crashes. `if len(events) == 0 { return \"\" }` first.",
+    },
+    {
+      match: (code) => /^\s*first\s*=\s*t\b/m.test(goFuncBody(code, "formatLog") ?? ""),
+      response:
+        "you're moving the baseline each time round, so every line measures from the event before. measure everything from the first event — leave `first` alone.",
+    },
+    {
+      match: (code) => /%(v|f|\.\d+f)\s*m\]/.test(goFuncBody(code, "formatLog") ?? ""),
+      response: "whole minutes only — `int(t.Sub(first).Minutes())` and `%d`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "formatLog");
+        return (
+          body !== null &&
+          /len\(\s*(events|times)\s*\)\s*==\s*0/.test(body) &&
+          /\.Sub\(/.test(body) &&
+          /\.Minutes\(\)/.test(body) &&
+          /\breturn\s+\w+/.test(body) &&
+          !/fmt\.Print/.test(body)
+        );
+      },
+      response:
+        "plus forty-five at the shaft, plus two twenty-five at floor two. three hours between them for a climb that took twenty minutes. someone stole time from this log.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "formatLog") === null,
+      response: "write `func formatLog(events []string, times []string) string` above main.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.startsWith("[+0m] grid tap"),
+      response:
+        "the logs came out in the wrong order — formatLog is printing as it goes. the terminal prints what you return. build a string and return it.",
+    },
+    {
+      match: (output) => output.includes("[+28m] shaft accessed") || output.includes("[+180m]"),
+      response: "each line is measuring from the event before it. every N counts from the first event — `t.Sub(first)`, with first parsed once.",
+    },
+    {
+      match: (output) => /\[\+\d+\.\d+m\]/.test(output),
+      response: "whole minutes — `int(...)` around `.Minutes()`.",
+    },
+  ],
+
+  correctResponse:
+    "plus forty-five at the shaft, plus two twenty-five at floor two. three hours between them for a climb that took twenty minutes. someone stole time from this log.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `[+0m] cell breach`, `[+17m] corridor clear`, `[+45m] shaft accessed`, `[+225m] floor 2 reached`, then the grid log, then nothing for the empty one.",
+    "parse the first time once, then each line is whole minutes since it. guard the empty log.",
+  ],
+
+  rushDialogue: ["hurry. Sub, Minutes, int."],
+
+  stuckResponses: [
+    "`if len(events) == 0 { return \"\" }`, `first, _ := parseGhostTime(times[0])`, `result := \"\"`, `for i, event := range events { t, _ := parseGhostTime(times[i]); result += fmt.Sprintf(\"[+%dm] %s\\n\", int(t.Sub(first).Minutes()), event) }`, `return result`.",
+    "one baseline, many offsets. each offset is `t.Sub(first)` in whole minutes.",
+  ],
+
+  deflections: ["not now. the log is hiding something.", "later. line it up first."],
+};
+
+// Chapter 11: Step 0 — Scaffold
+const ch11ScaffoldBank = helloScaffoldBank({
+  intro:
+    "ferryman's manifest is waiting on a dead-drop relay, and this uplink is my only way to reach it. bring the terminal up — print `Hello World`. `encoding/json` comes in next step.",
+  correct: "uplink's live. the relay's listening on the other end. i can almost see the safe house from here.\n\n||COMPLETE||",
+  room: {
+    keywords: ["ferryman", "safe house", "manifest", "relay", "dead drop"],
+    response: "ferryman runs the safe house. the manifest says where to meet. it sits on a relay vasik can see. terminal first.",
+  },
+  extraPatterns: [
+    {
+      match: (code) => unusedImport(code, ["encoding/json", "net/http", "io", "strings"]),
+      response:
+        "go won't compile an import you don't use. drop the extras for now — just `import \"fmt\"`. json comes in next step.",
+    },
+  ],
+});
+
+// Chapter 11: Step 1 — Location
+const ch11LocationBank: StepBank = {
+  intro:
+    "the safe house sends its addresses as raw text. i need each one as a real record i can check, and garbled frames thrown out. define `Location` with `Type` and `Address` string fields tagged `json:\"type\"` and `json:\"address\"`, then write `parseLocation(data)` — `json.Unmarshal` into a Location, and the error back if the frame is corrupt.",
+
+  conceptFAQ: [
+    {
+      keywords: ["tag", "json:\"type\"", "backtick", "struct tag"],
+      response:
+        "a struct tag. it tells encoding/json which json key fills this field: ``Type string `json:\"type\"` ``. the key is lowercase `type`, the field is `Type` — the tag joins them.",
+    },
+    {
+      keywords: ["&loc", "pointer", "non-pointer", "why &"],
+      response:
+        "`json.Unmarshal` fills the struct in place, so it needs to know where it lives — `&loc`. pass `loc` and it gets a copy it can't hand back.",
+    },
+    {
+      keywords: ["capital", "exported", "lowercase field", "why capitalised", "empty fields"],
+      response:
+        "encoding/json can only fill exported fields — ones that start with a capital letter. a lowercase field stays empty, silently.",
+    },
+    {
+      keywords: ["broken", "corrupt", "error", "bad frame"],
+      response: "a broken frame makes Unmarshal return an error. pass it back: `return Location{}, err`.",
+    },
+    {
+      keywords: ["[]byte", "bytes", "data"],
+      response: "json arrives as bytes — `[]byte`. Unmarshal reads bytes straight in; no need to turn them into a string.",
+    },
+    {
+      keywords: ["struct", "type location"],
+      response:
+        "a struct groups named fields: `type Location struct { Type string; Address string }` — plus a tag on each so json knows which key goes where.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "import `\"encoding/json\"`. ``type Location struct { Type string `json:\"type\"`; Address string `json:\"address\"` }`` then `func parseLocation(data []byte) (Location, error) { var loc Location; if err := json.Unmarshal(data, &loc); err != nil { return Location{}, err }; return loc, nil }`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /json\.Unmarshal\(\s*[^,]+,\s*[A-Za-z_]\w*\s*\)/.test(stripGoComments(code)),
+      response:
+        "you need a pointer — `json.Unmarshal(data, &loc)`. without `&` it fills a copy and your Location stays empty.",
+    },
+    {
+      match: (code) => {
+        const struct = goStructBody(code, "Location");
+        return struct !== null && /^\s*[a-z]\w*\s+string/m.test(struct);
+      },
+      response:
+        "lowercase fields are invisible to encoding/json, so they never get filled. capitalise them — `Type`, `Address` — and let the tag carry the lowercase key.",
+    },
+    {
+      match: (code) => {
+        const struct = goStructBody(code, "Location");
+        return struct !== null && !/json:"/.test(struct);
+      },
+      response:
+        "tag the fields with their json keys: ``Type string `json:\"type\"` `` and ``Address string `json:\"address\"` ``. the tag is the contract with whoever sends the frame.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "parseLocation");
+        return body !== null && /json\.Unmarshal\(/.test(body) && !/\berr\b/.test(body);
+      },
+      response: "you're ignoring Unmarshal's error, so a corrupt frame looks like an empty location. `if err := json.Unmarshal(data, &loc); err != nil { return Location{}, err }`.",
+    },
+    {
+      match: (code) => {
+        const struct = goStructBody(code, "Location");
+        const body = goFuncBody(code, "parseLocation");
+        return (
+          struct !== null &&
+          body !== null &&
+          /json:"type"/.test(struct) &&
+          /json:"address"/.test(struct) &&
+          /json\.Unmarshal\([^,]+,\s*&\w+\s*\)/.test(body) &&
+          /err\s*!=\s*nil/.test(body)
+        );
+      },
+      response:
+        "backup: unit 6, rell foundry. a real record now, not a string. and the broken frame got thrown out instead of read as an address.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goStructBody(code, "Location") === null,
+      response: "start with the struct: ``type Location struct { Type string `json:\"type\"`; Address string `json:\"address\"` }``.",
+    },
+    {
+      match: (code) => goFuncBody(code, "parseLocation") === null,
+      response: "now `func parseLocation(data []byte) (Location, error)`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("non-pointer"),
+      response: "the decoder needs to know where your struct lives — `json.Unmarshal(data, &loc)`, with the `&`.",
+    },
+    {
+      match: (output) => /^\s*->\s*$/m.test(output) || /^ -> /m.test(output),
+      response:
+        "the location came back empty. either the fields are lowercase — encoding/json can't fill those — or the tags don't match the keys `type` and `address`.",
+    },
+    {
+      match: (output) => output.includes("Rell Foundry") && !output.includes("corrupt frame rejected"),
+      response: "the good frame decodes, but the corrupt one slipped through. return Unmarshal's error: `return Location{}, err`.",
+    },
+  ],
+
+  correctResponse:
+    "backup: unit 6, rell foundry. a real record now, not a string. and the broken frame got thrown out instead of read as an address.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `backup -> Unit 6, Rell Foundry, District 7`, then `corrupt frame rejected`.",
+    "capitalised fields, json tags, Unmarshal into `&loc`, and the error back if it fails.",
+  ],
+
+  rushDialogue: ["hurry. tags, pointer, error."],
+
+  stuckResponses: [
+    "``type Location struct { Type string `json:\"type\"`; Address string `json:\"address\"` }`` and `var loc Location; if err := json.Unmarshal(data, &loc); err != nil { return Location{}, err }; return loc, nil`.",
+    "the struct is the shape you expect. the tags say which json key goes where. Unmarshal fills it through a pointer.",
+  ],
+
+  deflections: ["not now. one address first.", "later. decode the frame."],
+};
+
+// Chapter 11: Step 2 — Manifest
+const ch11ManifestBank: StepBank = {
+  intro:
+    "ferryman's manifest holds a contact and every place we can meet, nested inside each other. i need all of it in one read. define `Contact` (`Name`, `Locations []Location`) and `Manifest` (`Contact`, `Verified bool`), tagged to match the json, and write `parseManifest(data)` — one Unmarshal fills the whole tree.",
+
+  conceptFAQ: [
+    {
+      keywords: ["nested", "json inside json", "inside", "tree"],
+      response:
+        "a struct inside a struct. Manifest has a Contact field, Contact has a Locations field — the same shape as the json, level for level.",
+    },
+    {
+      keywords: ["list", "array", "slice", "[]location"],
+      response: "a json array becomes a slice: ``Locations []Location `json:\"locations\"` ``. Unmarshal makes one Location per object in the array.",
+    },
+    {
+      keywords: ["loop", "fill the locations", "each location"],
+      response: "no loop. one `json.Unmarshal(data, &m)` walks the whole tree, lists and all.",
+    },
+    {
+      keywords: ["cannot unmarshal array", "into go struct field", "cannot unmarshal"],
+      response:
+        "the json has a list where your struct has a single value. `locations` is an array, so the field is `[]Location`, a slice.",
+    },
+    {
+      keywords: ["verified", "bool", "false"],
+      response: "``Verified bool `json:\"verified\"` `` — json's `true` lands in a go bool. if it prints false, the tag doesn't match the key.",
+    },
+    {
+      keywords: ["reuse", "location", "step 1"],
+      response: "step 1's Location is exactly the shape of each item in the list. reuse it — `[]Location`.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "``type Contact struct { Name string `json:\"name\"`; Locations []Location `json:\"locations\"` }``, ``type Manifest struct { Contact Contact `json:\"contact\"`; Verified bool `json:\"verified\"` }``, then parseManifest is step 1's parseLocation with Manifest in place of Location.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => {
+        const contact = goStructBody(code, "Contact");
+        return contact !== null && /Locations\s+Location\b/.test(contact);
+      },
+      response: "`locations` is a json list, so the field is a slice: `Locations []Location`.",
+    },
+    {
+      match: (code) => {
+        const m = goStructBody(code, "Manifest");
+        return m !== null && /Verified\s+string/.test(m);
+      },
+      response: "`verified` is json `true`, not a string. `Verified bool`.",
+    },
+    {
+      match: (code) => /json\.Unmarshal\(\s*[^,]+,\s*[A-Za-z_]\w*\s*\)/.test(stripGoComments(code)),
+      response: "you need a pointer — `json.Unmarshal(data, &m)`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "parseManifest");
+        return body !== null && /\bfor\b/.test(body);
+      },
+      response: "no loop needed. one `json.Unmarshal(data, &m)` fills the contact, the flag and every location.",
+    },
+    {
+      match: (code) => {
+        const contact = goStructBody(code, "Contact");
+        const manifest = goStructBody(code, "Manifest");
+        const body = goFuncBody(code, "parseManifest");
+        return (
+          contact !== null &&
+          manifest !== null &&
+          body !== null &&
+          /\[\]Location\b/.test(contact) &&
+          /json:"locations"/.test(contact) &&
+          /json:"name"/.test(contact) &&
+          /json:"contact"/.test(manifest) &&
+          /json:"verified"/.test(manifest) &&
+          /json\.Unmarshal\([^,]+,\s*&\w+\s*\)/.test(body)
+        );
+      },
+      response:
+        "ferryman. verified. pier 9 first, the foundry as backup. the whole manifest in one read.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goStructBody(code, "Contact") === null,
+      response: "define ``type Contact struct { Name string `json:\"name\"`; Locations []Location `json:\"locations\"` }``.",
+    },
+    {
+      match: (code) => goStructBody(code, "Manifest") === null,
+      response: "now ``type Manifest struct { Contact Contact `json:\"contact\"`; Verified bool `json:\"verified\"` }``.",
+    },
+    {
+      match: (code) => goFuncBody(code, "parseManifest") === null,
+      response: "and `func parseManifest(data []byte) (Manifest, error)` — the same shape as parseLocation.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("cannot unmarshal array"),
+      response: "the json has a list where your struct has one value. `Locations []Location`.",
+    },
+    {
+      match: (output) => output.includes("cannot unmarshal"),
+      response: "a field's type doesn't match the json — check `Verified bool` and `Name string`.",
+    },
+    {
+      match: (output) => output.includes("verified: false"),
+      response: "verified came out false — the json says true. the tag has to be exactly `json:\"verified\"`.",
+    },
+    {
+      match: (output) => /contact:\s*$/m.test(output),
+      response: "the contact's name is empty. check the tags: `json:\"contact\"` on Manifest, `json:\"name\"` on Contact — and capital field names.",
+    },
+    {
+      match: (output) => output.includes("verified: true") && !output.includes("->"),
+      response: "no locations came through. the field needs to be exported and tagged: ``Locations []Location `json:\"locations\"` ``.",
+    },
+  ],
+
+  correctResponse:
+    "ferryman. verified. pier 9 first, the foundry as backup. the whole manifest in one read.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `contact: FERRYMAN`, `verified: true`, then the primary and backup locations.",
+    "nest the structs the way the json nests, tag every field, one Unmarshal into `&m`.",
+  ],
+
+  rushDialogue: ["the audit's sweeping. one decode."],
+
+  stuckResponses: [
+    "``type Contact struct { Name string `json:\"name\"`; Locations []Location `json:\"locations\"` }``, ``type Manifest struct { Contact Contact `json:\"contact\"`; Verified bool `json:\"verified\"` }``, then `var m Manifest; if err := json.Unmarshal(data, &m); err != nil { return Manifest{}, err }; return m, nil`.",
+    "describe the shape, the decoder does the walking. struct for each object, slice for each list.",
+  ],
+
+  deflections: ["not now. the whole manifest, one read.", "later. decode it first."],
+};
+
+// Chapter 11: Step 3 — Fetch
+const ch11FetchBank: StepBank = {
+  intro:
+    "the manifest sits on a dead-drop relay across the network. i have to pull it down — and know a dead relay when i hit one. write `fetchManifest(url)`: `http.Get` it, `defer resp.Body.Close()` after the error check, an error unless the status is `http.StatusOK`, `io.ReadAll` the body, and hand it to `parseManifest`. import `net/http/httptest` too — the terminal's stand-in network uses it.",
+
+  conceptFAQ: [
+    {
+      keywords: ["503", "no error", "status", "statuscode", "dead relay"],
+      response:
+        "http.Get only errors when it can't talk to the server at all. a server that answers 503 answered. check `resp.StatusCode` against `http.StatusOK` yourself.",
+    },
+    {
+      keywords: ["close", "defer resp.body.close", "why close", "body"],
+      response:
+        "the body holds the connection open until you close it. `defer resp.Body.Close()` straight after the error check — after, because on an error resp is nil.",
+    },
+    {
+      keywords: ["readall", "bytes", "read the body", "io"],
+      response: "`body, err := io.ReadAll(resp.Body)` — every byte of the response. then it's step 2's job: `return parseManifest(body)`.",
+    },
+    {
+      keywords: ["httptest", "imported and not used", "not used"],
+      response: "the terminal's main uses httptest to fake the relay network, so your file needs the import even though your functions don't.",
+    },
+    {
+      keywords: ["errorf", "make an error", "build an error", "fmt.errorf"],
+      response:
+        "`fmt.Errorf(\"relay returned %d\", resp.StatusCode)` builds an error value with a message, Printf-style. return it like any other error.",
+    },
+    {
+      keywords: ["nil pointer", "invalid memory", "nil dereference"],
+      response: "you touched `resp` before checking err. on a failed request resp is nil. error check first, then the defer.",
+    },
+    {
+      keywords: ["playground", "network", "real network", "sockets", "fake"],
+      response:
+        "this terminal has no real network. the terminal swaps in a stand-in relay under http.Get — your code is exactly what you'd write against a real server.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "`resp, err := http.Get(url)`, return on err, `defer resp.Body.Close()`, `if resp.StatusCode != http.StatusOK { return Manifest{}, fmt.Errorf(\"relay returned %d\", resp.StatusCode) }`, `body, err := io.ReadAll(resp.Body)`, return on err, `return parseManifest(body)`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => !/"net\/http\/httptest"/.test(code),
+      response:
+        "the terminal's stand-in relay is built with `net/http/httptest`. add it to your imports with `encoding/json`, `fmt`, `io` and `net/http`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "fetchManifest") ?? "";
+        const close = body.search(/defer\s+\w+\.Body\.Close\(\)/);
+        const check = body.search(/if\s+err\s*!=\s*nil/);
+        return close !== -1 && check !== -1 && close < check;
+      },
+      response:
+        "the defer is above the error check. when the request fails resp is nil, and closing nil crashes. check err first, then `defer resp.Body.Close()`.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "fetchManifest");
+        return body !== null && /http\.Get\(/.test(body) && !/\.Body\.Close\(\)/.test(body);
+      },
+      response: "the body is never closed — the connection stays open. `defer resp.Body.Close()` right after the error check.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "fetchManifest");
+        return body !== null && /http\.Get\(/.test(body) && !/StatusCode/.test(body);
+      },
+      response:
+        "you never check the status. a dead relay answers 503, and to http.Get that's a success. `if resp.StatusCode != http.StatusOK { return Manifest{}, fmt.Errorf(\"relay returned %d\", resp.StatusCode) }`.",
+    },
+    {
+      match: (code) => /fmt\.Print/.test(goFuncBody(code, "fetchManifest") ?? ""),
+      response: "don't print from fetchManifest. return the error and let the caller decide what a dead relay means.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "fetchManifest");
+        return (
+          body !== null &&
+          /http\.Get\(/.test(body) &&
+          /defer\s+\w+\.Body\.Close\(\)/.test(body) &&
+          /StatusCode/.test(body) &&
+          /io\.ReadAll\(/.test(body) &&
+          /parseManifest\(|json\.Unmarshal\(/.test(body)
+        );
+      },
+      response:
+        "got it. ferryman's manifest, two locations, straight off the relay. and the dead one got called dead instead of read as an empty manifest.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "fetchManifest") === null,
+      response: "write `func fetchManifest(url string) (Manifest, error)` above main.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("no route to"),
+      response: "you're not going through the terminal's relay network. use plain `http.Get(url)` — the terminal wired the stand-in network under it.",
+    },
+    {
+      match: (output) => output.includes("fetch error:") && output.includes("relay.dead-drop"),
+      response: "the live relay failed. check the url goes straight into `http.Get(url)` and that err is only returned when it isn't nil.",
+    },
+    {
+      match: (output) => output.includes("locations: 2") && !output.includes("dead relay rejected"),
+      response: "the dead relay got through. check `resp.StatusCode != http.StatusOK` and return an error.",
+    },
+  ],
+
+  correctResponse:
+    "got it. ferryman's manifest, two locations, straight off the relay. and the dead one got called dead instead of read as an empty manifest.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. `contact: FERRYMAN`, `locations: 2`, then `dead relay rejected`.",
+    "get, check err, defer close, check the status, read the body, parse it.",
+  ],
+
+  rushDialogue: ["the audit's closing in. get, close, status."],
+
+  stuckResponses: [
+    "`resp, err := http.Get(url); if err != nil { return Manifest{}, err }; defer resp.Body.Close(); if resp.StatusCode != http.StatusOK { return Manifest{}, fmt.Errorf(\"relay returned %d\", resp.StatusCode) }; body, err := io.ReadAll(resp.Body); if err != nil { return Manifest{}, err }; return parseManifest(body)`.",
+    "two kinds of failure: nobody answered (err), or somebody answered no (the status). check both.",
+  ],
+
+  deflections: ["not now. pull the manifest.", "later. the relay first."],
+};
+
+// Chapter 11: Step 4 — Validate
+const ch11ValidateBank: StepBank = {
+  intro:
+    "vasik owns this network. before i walk anywhere, every address gets checked against the districts i know are safe. write `validateLocation(loc, safeDistricts)` returning an `error`: `nil` if the address contains any safe district, otherwise `fmt.Errorf(\"address %q is outside safe districts - possible tamper\", loc.Address)`.",
+
+  conceptFAQ: [
+    {
+      keywords: ["one address", "list", "against a list", "loop"],
+      response: "loop the list: `for _, d := range safeDistricts { if strings.Contains(loc.Address, d) { return nil } }`.",
+    },
+    {
+      keywords: ["after the loop", "no match", "nothing matched"],
+      response: "if the loop finishes, nothing matched — that's the tamper. return the error there, after the loop.",
+    },
+    {
+      keywords: ["%q", "quotes", "what does %q"],
+      response: "`%q` prints the value in double quotes, exactly as it came over the wire — so the log shows precisely what vasik sent.",
+    },
+    {
+      keywords: ["return an error", "instead of printing", "why return", "print"],
+      response: "the caller decides what to do with it. your function just says clean (nil) or not, and why.",
+    },
+    {
+      keywords: ["bool", "true false", "return bool"],
+      response: "a bool only says no. an error says no and why — and the terminal prints the why. return `error`.",
+    },
+    {
+      keywords: ["contains", "strings.contains"],
+      response: "`strings.Contains(s, sub)` is true when sub appears anywhere in s. import `\"strings\"`.",
+    },
+    {
+      keywords: ["errors.new", "errors"],
+      response: "`errors.New` takes a fixed message. you need the address in it, so `fmt.Errorf` with `%q`.",
+    },
+    {
+      keywords: ["what do i do", "what should i do", "what now", "where do i start", "start"],
+      response:
+        "`func validateLocation(loc Location, safeDistricts []string) error { for _, d := range safeDistricts { if strings.Contains(loc.Address, d) { return nil } }; return fmt.Errorf(\"address %q is outside safe districts - possible tamper\", loc.Address) }`.",
+    },
+  ],
+
+  codePatterns: [
+    {
+      match: (code) => /func\s+validateLocation\s*\([^)]*\)\s*bool\b/.test(stripGoComments(code)),
+      response: "a bool can't say why. return `error` — nil for clean, `fmt.Errorf(...)` for a tampered address.",
+    },
+    {
+      match: (code) => /fmt\.Print/.test(goFuncBody(code, "validateLocation") ?? ""),
+      response: "validateLocation is printing its verdict. return it instead — the terminal prints the REJECT line from your error.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "validateLocation") ?? "";
+        return /fmt\.Errorf\(\s*"[^"]*%[sv]/.test(body) && !/%q/.test(body);
+      },
+      response: "`%s` drops the quotes. use `%q` — the log should show the address exactly as it arrived, quotes and all.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "validateLocation") ?? "";
+        const loop = /\bfor\b/.exec(body);
+        const lb = loop ? braceBody(body, body.indexOf("{", loop.index)) : null;
+        return lb !== null && /return\s+nil/.test(lb) && /return\s+fmt\.Errorf|return\s+errors\.New/.test(lb);
+      },
+      response:
+        "you return the error inside the loop, so only the first district ever gets checked. an address in the second safe district gets rejected. return nil on a match, and the error after the loop.",
+    },
+    {
+      match: (code) => {
+        const body = goFuncBody(code, "validateLocation");
+        return (
+          body !== null &&
+          /strings\.Contains\(/.test(body) &&
+          /return\s+nil/.test(body) &&
+          /fmt\.Errorf\(\s*"address %q is outside safe districts - possible tamper"/.test(body)
+        );
+      },
+      response:
+        "district 4. warehouse two. that's not ferryman's — someone rewrote the primary in flight. the foundry checks out. so does pier 9. we use the backup.\n\n||COMPLETE||",
+    },
+    {
+      match: (code) => goFuncBody(code, "validateLocation") === null,
+      response: "write `func validateLocation(loc Location, safeDistricts []string) error` above main.",
+    },
+    {
+      match: (code) => !/strings\.Contains\(/.test(stripGoComments(code)),
+      response: "check each district with `strings.Contains(loc.Address, d)` — import `\"strings\"`.",
+    },
+  ],
+
+  outputPatterns: [
+    {
+      match: (output) => output.includes("REJECT: address Warehouse"),
+      response: "the address needs quotes around it — `%q`, not `%s`.",
+    },
+    {
+      match: (output) => output.includes("pier REJECT"),
+      response:
+        "pier 9 is safe, but it got rejected — you're only checking the first district. return nil inside the loop on a match, the error after the loop.",
+    },
+    {
+      match: (output) => output.includes("primary CLEAR"),
+      response: "the tampered primary got through. district 4 isn't on the safe list — the error has to come back when nothing matches.",
+    },
+  ],
+
+  correctResponse:
+    "district 4. warehouse two. that's not ferryman's — someone rewrote the primary in flight. the foundry checks out. so does pier 9. we use the backup.\n\n||COMPLETE||",
+
+  genericWrong: [
+    "not matching. primary rejected with the address in quotes, backup clear, pier clear.",
+    "loop the safe list, nil on the first match, `fmt.Errorf` with `%q` after the loop.",
+  ],
+
+  rushDialogue: ["verify before he rewrites it again. Contains, %q."],
+
+  stuckResponses: [
+    "`for _, d := range safeDistricts { if strings.Contains(loc.Address, d) { return nil } }` then `return fmt.Errorf(\"address %q is outside safe districts - possible tamper\", loc.Address)`.",
+    "nil means clean. an error means tampered, and says which address. the caller does the printing.",
+  ],
+
+  deflections: ["not now. check every address.", "later. vasik's rewriting the network."],
+};
+
 // ── Registry ──
 
 // Go is the original realization. Other languages author their own banks under
@@ -3507,6 +5078,20 @@ const GO_BANKS: Record<string, StepBank> = {
   "chapter-09:hail": ch09HailBank,
   "chapter-09:first": ch09FirstBank,
   "chapter-09:timeout": ch09TimeoutBank,
+  "chapter-10:scaffold": ch10ScaffoldBank,
+  "chapter-10:lock": ch10LockBank,
+  "chapter-10:sweep": ch10SweepBank,
+  "chapter-10:snapshot": ch10SnapshotBank,
+  "chapter-10:pulse": ch10PulseBank,
+  "chapter-10.2:scaffold": ch10_2ScaffoldBank,
+  "chapter-10.2:parse": ch10_2ParseBank,
+  "chapter-10.2:deadline": ch10_2DeadlineBank,
+  "chapter-10.2:log": ch10_2LogBank,
+  "chapter-11:scaffold": ch11ScaffoldBank,
+  "chapter-11:location": ch11LocationBank,
+  "chapter-11:manifest": ch11ManifestBank,
+  "chapter-11:fetch": ch11FetchBank,
+  "chapter-11:validate": ch11ValidateBank,
 };
 
 const BANKS: Record<LanguageId, Record<string, StepBank>> = {

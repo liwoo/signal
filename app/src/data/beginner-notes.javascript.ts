@@ -2223,4 +2223,913 @@ ch.push(data.subarray(i));`,
       },
     ],
   },
+
+  // ══════════════════════════════════════════════════════
+  //  Act IV — reeves' appendix
+  // ══════════════════════════════════════════════════════
+
+  "chapter-10": {
+    title: "LOCKS & ATOMICS",
+    subtitle: "ONE THREAD, STILL A RACE",
+    blocks: [
+      // Section 0: one line, new terminal
+      {
+        type: "text",
+        section: 0,
+        content:
+          "reeves. i'm writing these as we go — the manual never planned for a building that fights back. the sensor tap wakes the usual way.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `console.log("Hello World");`,
+      },
+      {
+        type: "text",
+        section: 0,
+        content:
+          "this chapter: ten sensors write into one log at the same moment. you'll build the log as a class, put a lock on it, hand out safe copies of it, and count ten thousand pulses without losing one. the class comes first — you haven't met one yet.",
+      },
+
+      // Section 1: classes
+      {
+        type: "text",
+        section: 1,
+        content:
+          "a class is a blueprint for objects. it lists the fields every object starts with and the methods every object can run. new builds one object from it. each object gets its own fields — two logs never share an entries array.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `class Tally {
+  hits = 0;
+
+  bump() {
+    this.hits++;
+  }
+
+  total() {
+    return this.hits;
+  }
+}
+
+const t = new Tally();
+t.bump();
+t.bump();
+console.log(t.total()); // 2`,
+        hotspots: [
+          { text: "class Tally {", tip: "the blueprint. class names start with a capital letter by habit." },
+          { text: "hits = 0;", tip: "a field. every new Tally starts with its own hits at 0." },
+          { text: "bump() {", tip: "a method — a function that lives in the class. no `function` keyword inside a class." },
+          { text: "this.hits++;", tip: "this is the object the method was called on. t.bump() means this is t." },
+          { text: "new Tally()", tip: "builds one object from the blueprint." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        important: true,
+        content:
+          "inside a method, always reach your fields through this. a bare hits would look for a variable called hits — and there isn't one.",
+      },
+
+      // Section 2: one thread, still a race
+      {
+        type: "text",
+        section: 2,
+        content:
+          "javascript runs one thing at a time. two lines with no await between them can't be interrupted — nothing else gets a turn. but an await is a pause, and during the pause anything waiting gets to run. if your code reads something, awaits, then writes it back, someone can cut in between.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `const wire = () => new Promise((resolve) => setTimeout(resolve, 0));
+let page = [];
+
+async function write(entry) {
+  const mine = page;        // read
+  await wire();             // pause: the others run now
+  page = [...mine, entry];  // write back what i read
+}
+
+await Promise.all([write("a"), write("b"), write("c")]);
+console.log(page); // [ 'c' ] — two writes vanished`,
+        hotspots: [
+          { text: "const mine = page;", tip: "all three read the same empty page before any of them writes." },
+          { text: "await wire();", tip: "the pause. every write that started is now waiting here, holding a stale page." },
+          { text: "page = [...mine, entry];", tip: "each writes its stale page plus one entry. the last one wins." },
+          { text: "// [ 'c' ] — two writes vanished", tip: "no crash, no error. the entries are just gone." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        content:
+          "everything from the read to the write is the critical section. while one writer is inside it, nobody else may be.",
+      },
+
+      // Section 3: the promise-chain lock
+      {
+        type: "text",
+        section: 3,
+        content:
+          "the lock is a line at a door. keep a promise called queue — the end of the line. a new writer chains its critical section onto it with then, and becomes the new end of the line. then only runs the function after everything before it has finished, so writers go through one at a time.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `class SensorLog {
+  entries = [];
+  queue = Promise.resolve();
+
+  record(entry) {
+    const write = this.queue.then(async () => {
+      const page = this.entries;
+      await wire();
+      this.entries = [...page, entry];
+    });
+    this.queue = write;
+    return write;
+  }
+}`,
+        hotspots: [
+          { text: "queue = Promise.resolve();", tip: "an empty line: a promise that has already settled, so the first writer walks straight in." },
+          { text: "this.queue.then(async () => {", tip: "run this only after the writer ahead of you is done." },
+          { text: "const page = this.entries;", tip: "the read goes INSIDE the chain. read outside and you're holding a stale page again." },
+          { text: "this.queue = write;", tip: "you're the end of the line now. the next writer waits for you." },
+          { text: "return write;", tip: "hand back the promise so the caller can wait for the entry to land." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        important: true,
+        content:
+          "guard the whole read-await-write, not part of it. one warning for later: if a write ever throws, the chain rejects and every write behind it is skipped. real code stores queue = write.catch(() => {}) so one failure doesn't jam the door.",
+      },
+
+      // Section 4: ten writers
+      {
+        type: "text",
+        section: 4,
+        content:
+          "sweep is chapter 8's fan-out. start every record without awaiting it, keep the promises, wait once with Promise.all. the difference is that they all write into one log — which is why record has the queue.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `async function sweep(log, sensors) {
+  const jobs = [];
+  for (let id = 1; id <= sensors; id++) {
+    jobs.push(log.record(\`sensor \${String(id).padStart(2, "0")}: clear\`));
+  }
+  await Promise.all(jobs);
+}`,
+        hotspots: [
+          { text: "jobs.push(log.record(", tip: "start it, don't wait. all ten are in line before anyone is waited on." },
+          { text: `String(id).padStart(2, "0")`, tip: "pads to two characters with zeros: 1 becomes 01, 10 stays 10." },
+          { text: "await Promise.all(jobs);", tip: "sweep only returns once every entry has landed." },
+        ],
+      },
+
+      // Section 5: snapshot — a copy, sorted
+      {
+        type: "text",
+        section: 5,
+        content:
+          "never hand out this.entries. whoever gets it holds the live log and can change it. hand out a copy: [...this.entries] spreads every entry into a brand new array.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `snapshot() {
+  return [...this.entries].sort();
+}
+
+const snap = log.snapshot();
+snap[0] = "sensor 00: TAMPERED"; // changes the copy only
+console.log(log.snapshot()[0]);  // sensor 01: clear`,
+        hotspots: [
+          { text: "[...this.entries]", tip: "a new array with the same strings. the log and the copy no longer share anything that can change." },
+          { text: ".sort()", tip: "sorts in place and returns the same array. fine on a copy — on this.entries it would rearrange the real log." },
+          { text: `snap[0] = "sensor 00: TAMPERED";`, tip: "the terminal does this to check you. on a copy it's harmless." },
+        ],
+      },
+      {
+        type: "text",
+        section: 5,
+        content:
+          "sort with no arguments compares as text, character by character. that's right for these lines. it's wrong for numbers: [10, 9, 1].sort() gives [1, 10, 9], because \"10\" comes before \"9\" as text. numbers need sort((a, b) => a - b).",
+      },
+      {
+        type: "text",
+        section: 5,
+        important: true,
+        content:
+          "snapshot needs no lock. it never awaits, so nothing can run in the middle of it. the queue is only for code that pauses halfway.",
+      },
+
+      // Section 6: atomics
+      {
+        type: "text",
+        section: 6,
+        content:
+          "one number is simpler than a log. an Int32Array is a fixed row of whole numbers — new Int32Array(1) is one slot, starting at 0. it's the kind of memory javascript can share between workers, its real threads. Atomics.add changes a slot in one step that nobody can split.",
+      },
+      {
+        type: "code",
+        section: 6,
+        content: `const total = new Int32Array(1);
+
+Atomics.add(total, 0, 1);            // slot 0 goes up by 1, in one step
+console.log(Atomics.load(total, 0)); // 1`,
+        hotspots: [
+          { text: "new Int32Array(1)", tip: "one slot holding a whole number. it starts at 0." },
+          { text: "Atomics.add(total, 0, 1);", tip: "the array, which slot, how much. read, add and write happen as one step." },
+          { text: "Atomics.load(total, 0)", tip: "reads the slot the same safe way." },
+        ],
+      },
+      {
+        type: "text",
+        section: 6,
+        content:
+          "honestly: on this one thread, total[0]++ with no await in the middle is already safe — nothing can cut in. it stops being safe the moment the memory is shared with a worker, because then two threads really can both read 41 and both write 42. Atomics is right in both worlds. that's why it's the habit.",
+      },
+      {
+        type: "text",
+        section: 6,
+        important: true,
+        content: "the rule: one number gets an atomic. anything with more than one moving part — a page and its length — gets a lock.",
+      },
+
+      // Section 7: where javascript differs, and habits
+      {
+        type: "text",
+        section: 7,
+        content:
+          "go guards shared data with a mutex across many threads, where a lock matters between any two lines. javascript has one thread, so the danger lives only at the await. go also has a trap where copying a struct copies its lock — javascript has no twin of that: a class instance is shared by reference, never copied by accident.",
+      },
+      {
+        type: "text",
+        section: 7,
+        content:
+          "habits for this level. the whole read-await-write goes inside the chain. store the chain back so the next writer lines up. return the write. start every writer, then wait once. hand out copies, never the live array. one number, Atomics. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, content: "a class: fields, methods, this." },
+      {
+        type: "code",
+        section: 0,
+        content: `class SensorLog {
+  entries = [];
+  count() {
+    return this.entries.length;
+  }
+}`,
+      },
+      { type: "text", section: 1, important: true, content: "chain the whole read-await-write onto the queue." },
+      {
+        type: "code",
+        section: 1,
+        content: `const write = this.queue.then(async () => {
+  const page = this.entries;
+  await wire();
+  this.entries = [...page, entry];
+});
+this.queue = write;
+return write;`,
+      },
+      { type: "text", section: 2, content: "copy, then sort. never hand out the live array." },
+      {
+        type: "code",
+        section: 2,
+        content: `return [...this.entries].sort();`,
+      },
+      { type: "text", section: 3, content: "one shared number: Atomics." },
+      {
+        type: "code",
+        section: 3,
+        content: `Atomics.add(total, 0, 1);
+Atomics.load(total, 0);`,
+      },
+    ],
+  },
+
+  "chapter-10.2": {
+    title: "DATES & MILLISECONDS",
+    subtitle: "NEVER TRUST A CLOCK YOU DIDN'T COMPUTE",
+    blocks: [
+      // Section 0: one line
+      {
+        type: "text",
+        section: 0,
+        content: "the hub's clock terminal wakes the usual way.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `console.log("Hello World");`,
+      },
+      {
+        type: "text",
+        section: 0,
+        content:
+          "ghost's countdown runs on stamps like 2024-03-15 02:30:00. the grid's display already lied once. this chapter you read the stamps yourself, do the arithmetic yourself, and lay the log out so a gap can't hide.",
+      },
+
+      // Section 1: what a Date is
+      {
+        type: "text",
+        section: 1,
+        content:
+          "a Date is one moment in time. underneath it is a single number: milliseconds since the start of 1970, utc. getTime() hands you that number. everything else — the day, the hour, how it prints — is that number seen from some clock.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `const d = new Date("2024-03-15T02:30:00Z");
+console.log(d.getTime());      // 1710469800000
+console.log(d.toISOString());  // 2024-03-15T02:30:00.000Z
+console.log(d.getUTCHours());  // 2`,
+        hotspots: [
+          { text: `"2024-03-15T02:30:00Z"`, tip: "the standard shape: date, a T, time, and Z for utc." },
+          { text: "d.getTime()", tip: "the moment as a plain number of milliseconds." },
+          { text: "d.toISOString()", tip: "always prints in utc, whatever machine runs it." },
+          { text: "d.getUTCHours()", tip: "the hour on the utc clock. getHours() without UTC gives the hour on this machine's clock." },
+        ],
+      },
+
+      // Section 2: parsing ghost's stamps — the Z
+      {
+        type: "text",
+        section: 2,
+        content:
+          "ghost writes a space where the standard has a T, and leaves the zone off. a date and time with no zone is read as LOCAL time — the clock of whatever machine runs the code. ghost means utc. so swap the space for a T and say utc out loud with a Z.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `const stamp = "2024-03-15 02:30:00";
+
+new Date(stamp.replace(" ", "T"));        // local time — differs per machine
+new Date(stamp.replace(" ", "T") + "Z");  // utc — the same moment everywhere`,
+        hotspots: [
+          { text: `stamp.replace(" ", "T")`, tip: "swaps the first space for a T. strings never change in place — you get a new one back." },
+          { text: `+ "Z"`, tip: "Z means utc. without it, a laptop in another time zone reads a different moment." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content: "a timestamp without a zone is a guess. always say which clock it's on.",
+      },
+
+      // Section 3: invalid dates don't throw
+      {
+        type: "text",
+        section: 3,
+        content:
+          "feed new Date garbage and it doesn't complain. it hands you an Invalid Date — a Date whose number is NaN, not a number. it looks like any other Date until you do arithmetic with it, and then every answer is NaN. you have to look, and refuse it yourself.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `const bad = new Date("15/03/2024T02:30Z");
+console.log(isNaN(bad)); // true
+
+if (isNaN(bad)) {
+  throw new Error("bad stamp: 15/03/2024 02:30");
+}`,
+        hotspots: [
+          { text: "isNaN(bad)", tip: "true when the Date's number is NaN — the sign of an Invalid Date." },
+          { text: `throw new Error("bad stamp: 15/03/2024 02:30");`, tip: "stops the function on the spot. put the bad value in the message so whoever catches it knows what failed." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content:
+          "you met throw in the archive: it stops the function and travels up until a catch takes it. the terminal wraps parseGhostTime in try/catch and prints bad stamp rejected when you throw.",
+      },
+
+      // Section 4: arithmetic in milliseconds
+      {
+        type: "text",
+        section: 4,
+        content:
+          "adding time is adding milliseconds. an hour is 3,600,000 of them. build a NEW Date from the sum — methods like setHours change the Date you call them on, and the caller's breach would move with it.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `const HOUR = 3_600_000;
+
+function later(start, hours) {
+  return new Date(start.getTime() + hours * HOUR);
+}
+
+const gapMs = later(breach, 12).getTime() - breach.getTime();
+console.log(gapMs / HOUR); // 12`,
+        hotspots: [
+          { text: "3_600_000", tip: "the underscores are only for your eyes. javascript reads 3600000." },
+          { text: "new Date(start.getTime() + hours * HOUR)", tip: "a new moment. start is untouched." },
+          { text: "later(breach, 12).getTime() - breach.getTime()", tip: "subtracting two moments gives the gap in milliseconds. zero or less means the second one isn't later." },
+        ],
+      },
+
+      // Section 5: whole minutes — floor, not round
+      {
+        type: "text",
+        section: 5,
+        content:
+          "a gap divided by 60,000 is minutes — but maybe 8.5 of them. Math.floor drops the half: 8. that's the minute that has actually happened. Math.round would say 9, a minute that hasn't. then % gives what's left over after whole hours.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `const mins = Math.floor(330.5); // 330
+const h = Math.floor(mins / 60);  // 5
+const m = mins % 60;              // 30
+console.log(\`\${h}h\${String(m).padStart(2, "0")}m\`); // 5h30m`,
+        hotspots: [
+          { text: "Math.floor(330.5)", tip: "rounds down to the whole number below. never invents time." },
+          { text: "mins % 60", tip: "the remainder: minutes left over after the whole hours are taken out." },
+          { text: `padStart(2, "0")`, tip: "2 becomes 02, so 0h02m reads like a clock." },
+        ],
+      },
+
+      // Section 6: walking two lists together
+      {
+        type: "text",
+        section: 6,
+        content:
+          "the log comes as two lists: events and their times, matched by position. forEach hands you each item and its index. times[i] is the time of the same event. measure every event from the first time, not from the one before it.",
+      },
+      {
+        type: "code",
+        section: 6,
+        content: `const names = ["door", "lift"];
+const floors = [1, 3];
+
+names.forEach((name, i) => {
+  console.log(\`\${name} on floor \${floors[i]}\`);
+});`,
+        hotspots: [
+          { text: "(name, i) =>", tip: "forEach passes the item, then its position." },
+          { text: "floors[i]", tip: "same position, same thing — the second list lines up with the first." },
+        ],
+      },
+
+      // Section 7: habits
+      {
+        type: "text",
+        section: 7,
+        content:
+          "habits for this level. say which clock a stamp is on — the Z. an Invalid Date is still a Date: check isNaN and throw, with the stamp in the message. build new Dates, never move the one you were given. floor minutes, don't round them. read every stamp through one function. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "ghost writes utc: T in the middle, Z on the end." },
+      {
+        type: "code",
+        section: 0,
+        content: `const d = new Date(s.replace(" ", "T") + "Z");
+if (isNaN(d)) throw new Error(\`bad stamp: \${s}\`);`,
+      },
+      { type: "text", section: 1, content: "time is milliseconds. add, subtract, build a new Date." },
+      {
+        type: "code",
+        section: 1,
+        content: `new Date(breach.getTime() + hours * 3_600_000);
+const ms = dead.getTime() - now.getTime();`,
+      },
+      { type: "text", section: 2, content: "whole minutes: floor, then split." },
+      {
+        type: "code",
+        section: 2,
+        content: `const mins = Math.floor(ms / 60_000);
+const h = Math.floor(mins / 60);
+const m = mins % 60;`,
+      },
+    ],
+  },
+
+  "chapter-11": {
+    title: "JSON & FETCH",
+    subtitle: "WHAT CROSSED THE WIRE IS A CLAIM",
+    blocks: [
+      // Section 0: one line
+      {
+        type: "text",
+        section: 0,
+        content: "the uplink wakes the usual way.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `console.log("Hello World");`,
+      },
+      {
+        type: "text",
+        section: 0,
+        content:
+          "ferryman's manifest is out on a relay. this chapter: read json into objects you trust, pull it down over the network, know a dead relay when you hit one, and check every address before you walk to it. vasik owns this network. read everything twice.",
+      },
+
+      // Section 1: JSON.parse
+      {
+        type: "text",
+        section: 1,
+        content:
+          "json is text that describes data: objects in curly braces, lists in square brackets, strings in double quotes, plus numbers, true, false and null. JSON.parse turns the text into real javascript values you can read with dots.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `const data = JSON.parse('{"name":"FERRYMAN","verified":true}');
+console.log(data.name);     // FERRYMAN
+console.log(data.verified); // true — a real boolean, not "true"
+
+JSON.parse('{"name":'); // throws SyntaxError`,
+        hotspots: [
+          { text: "JSON.parse(", tip: "text in, objects out." },
+          { text: "data.verified", tip: "json's true becomes javascript's true." },
+          { text: `JSON.parse('{"name":');`, tip: "a broken frame doesn't come back half-read. it throws." },
+        ],
+      },
+
+      // Section 2: keep the fields you trust
+      {
+        type: "text",
+        section: 2,
+        content:
+          "JSON.parse hands you EVERYTHING the sender put in — fields you asked for and fields you didn't. return that object and every extra field rides along into your code. build a new object with the fields you trust. that's your contract with the wire.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `function parseBadge(text) {
+  const data = JSON.parse(text);
+  return { name: data.name, floor: data.floor };
+}
+
+parseBadge('{"name":"Park","floor":3,"admin":true}');
+// { name: 'Park', floor: 3 } — "admin" stays on the wire`,
+        hotspots: [
+          { text: "return { name: data.name, floor: data.floor };", tip: "a new object, two fields, chosen by you." },
+          { text: `"admin":true`, tip: "the sender slipped this in. it never reaches the rest of your code." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content:
+          "don't wrap JSON.parse in a try/catch that returns something empty. a half-empty record looks real. let the SyntaxError fly — the caller decides what a corrupt frame means.",
+      },
+
+      // Section 3: nested json and map
+      {
+        type: "text",
+        section: 3,
+        content:
+          "json nests: objects inside objects, lists of objects. one JSON.parse reads the whole tree. to keep only trusted fields in every item of a list, map it into new objects. the round brackets around the curly braces tell the arrow it's returning an object, not opening a block.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `const data = JSON.parse(text);
+if (!Array.isArray(data.shift.guards)) {
+  throw new Error("shift has no guards");
+}
+const guards = data.shift.guards.map((g) => ({ name: g.name, floor: g.floor }));`,
+        hotspots: [
+          { text: "data.shift.guards", tip: "a list inside an object inside an object. dots walk down the tree." },
+          { text: "((g) => ({ name: g.name, floor: g.floor }))", tip: "one new trusted object per item, in order." },
+          { text: "Array.isArray(", tip: "true only for a real list. picking fields says which ones you want — checking says they're what you think." },
+        ],
+      },
+
+      // Section 4: fetch and the status
+      {
+        type: "text",
+        section: 4,
+        content:
+          "fetch asks a server for something and hands back a promise of a Response. the step imports it from ./relay.js — the same shape as the fetch built into every browser. here is the rule that catches everyone: fetch only rejects when nobody answers at all. a server that answers 503, or 404, answered. the promise resolves like any success.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `import { fetch } from "./relay.js";
+
+const res = await fetch("http://relay.offline/ferryman");
+console.log(res.ok);     // false
+console.log(res.status); // 503
+
+if (!res.ok) {
+  throw new Error(\`relay returned \${res.status}\`);
+}
+const text = await res.text();`,
+        hotspots: [
+          { text: `import { fetch } from "./relay.js";`, tip: "the relay's fetch. it takes the place of the built-in one for this file." },
+          { text: "res.ok", tip: "true only for status 200 to 299. check it every time." },
+          { text: "res.status", tip: "the number the server answered with. put it in your error." },
+          { text: "await res.text()", tip: "the body arrives after the status, so reading it is a promise too. you can read it once — text() or json(), not both." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        important: true,
+        content: "an answer is not a success. check res.ok before you read the body.",
+      },
+      {
+        type: "text",
+        section: 4,
+        content:
+          "if you open relay.js you'll see #body inside the Response class. a field whose name starts with # is private: only code inside the class can touch it. that's how a Response hands its body out through text() and nowhere else.",
+      },
+
+      // Section 5: validate — throw, don't whisper
+      {
+        type: "text",
+        section: 5,
+        content:
+          "a check that fails should throw, not return false. a false is easy to ignore — the caller can forget to look and walk straight on. a thrown Error stops them until they deal with it, and it carries the reason. some asks \"does any item pass?\" and includes asks \"is this text inside that text?\".",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `function checkFloor(badge, allowed) {
+  if (allowed.some((f) => badge.zone.includes(f))) {
+    return;
+  }
+  throw new Error(\`zone "\${badge.zone}" is not cleared\`);
+}`,
+        hotspots: [
+          { text: "allowed.some((f) => badge.zone.includes(f))", tip: "true as soon as one allowed name appears in the zone. no flag to set, no flag to forget." },
+          { text: "return;", tip: "clean — nothing to say." },
+          { text: `\`zone "\${badge.zone}" is not cleared\``, tip: "inside backticks a plain \" is just a character, so the value prints in quotes." },
+        ],
+      },
+
+      // Section 6: habits
+      {
+        type: "text",
+        section: 6,
+        content:
+          "go decodes json into a struct whose tags name the keys. javascript has no struct: the object you build by hand IS the contract. the rest carries over — check the status yourself, return an error you built, never trust what crossed the wire.",
+      },
+      {
+        type: "text",
+        section: 6,
+        content:
+          "habits for this level. keep only the fields you trust. let a corrupt frame throw. map lists into the trusted shape, and check the shape first. check res.ok, put the status in the error, read the body once. a failed check throws. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, content: "parse, then keep only the fields you trust." },
+      {
+        type: "code",
+        section: 0,
+        content: `const data = JSON.parse(text);
+return { type: data.type, address: data.address };`,
+      },
+      { type: "text", section: 1, important: true, content: "a 503 still resolves. check res.ok." },
+      {
+        type: "code",
+        section: 1,
+        content: `const res = await fetch(url);
+if (!res.ok) throw new Error(\`relay returned \${res.status}\`);
+return parseManifest(await res.text());`,
+      },
+      { type: "text", section: 2, content: "a failed check throws." },
+      {
+        type: "code",
+        section: 2,
+        content: `if (safe.some((d) => loc.address.includes(d))) return;
+throw new Error("...");`,
+      },
+    ],
+  },
+
+  "boss-04": {
+    title: "CODE THAT LIES",
+    subtitle: "IT RUNS. IT'S STILL WRONG.",
+    blocks: [
+      // Section 0: the duel
+      {
+        type: "text",
+        section: 0,
+        content:
+          "the last page i had time to write. vasik has your route compiler, and he's put four sabotages in it. every one of them parses. none of them is a typo. each one runs and does something other than what it says. left is his program. right is your copy. the doors open when the route prints clean.",
+      },
+      {
+        type: "text",
+        section: 0,
+        important: true,
+        content: "run it, read what it prints, then read the code again asking why. the output is the witness.",
+      },
+
+      // Section 1: constructors
+      {
+        type: "text",
+        section: 1,
+        content:
+          "vasik writes his classes the older way: fields set inside a constructor. constructor is a method that runs once, when new builds the object. this inside it is the brand-new object. it does the same job as fields written at the top of the class.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `class Lift {
+  constructor(name) {
+    this.name = name;
+    this.trips = 0;
+  }
+}
+
+const lift = new Lift("east");
+console.log(lift.name, lift.trips); // east 0`,
+        hotspots: [
+          { text: "constructor(name) {", tip: "runs when new Lift(...) is called. its arguments come from the new call." },
+          { text: "this.trips = 0;", tip: "the same as writing trips = 0; at the top of the class." },
+        ],
+      },
+
+      // Section 2: lie one — nothing where something should be
+      {
+        type: "text",
+        section: 2,
+        content:
+          "the first lie crashes. a field that should hold an object holds null instead. reading a property off null, or setting one on it, throws a TypeError. the message names what was null and which key you tried.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `class Badge {
+  constructor() {
+    this.doors = null;
+  }
+}
+
+const b = new Badge();
+b.doors["east"] = true;
+// TypeError: Cannot set properties of null (setting 'east')`,
+        hotspots: [
+          { text: "this.doors = null;", tip: "looks like a placeholder. it's a trap: null has no properties to set." },
+          { text: `b.doors["east"] = true;`, tip: "the crash happens here, far from the line that caused it." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        content: "when something crashes on null, find where it was SET, not where it was used. ask what it should have started as.",
+      },
+
+      // Section 3: lie two — the copy that changes
+      {
+        type: "text",
+        section: 3,
+        content:
+          "the second lie runs clean and counts nothing. destructuring copies a value out of an object into a new variable. for a number, that's a copy — bump the copy and the object never knows.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `class Score {
+  constructor() {
+    this.points = 0;
+  }
+  add() {
+    let { points } = this;
+    points++;
+  }
+}
+
+const s = new Score();
+s.add();
+console.log(s.points); // 0`,
+        hotspots: [
+          { text: "let { points } = this;", tip: "makes a new variable called points holding a COPY of this.points." },
+          { text: "points++;", tip: "changes the copy. this.points is still 0." },
+          { text: "// 0", tip: "the method ran. it just changed the wrong thing." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content: "if a count never moves, follow the ++ and ask: is that the field, or a copy of it?",
+      },
+
+      // Section 4: lie three — one variable, every task
+      {
+        type: "text",
+        section: 4,
+        content:
+          "the third lie repeats itself. a variable declared outside a loop is one variable — every pass overwrites it. async tasks that read it after an await all read it later, when the loop has finished and it holds the last value.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `const names = ["north", "south", "east"];
+const out = [];
+let current;
+for (let i = 0; i < names.length; i++) {
+  current = names[i];
+  out.push((async () => {
+    await sleep(5);
+    return current;
+  })());
+}
+console.log(await Promise.all(out)); // [ 'east', 'east', 'east' ]`,
+        hotspots: [
+          { text: "let current;", tip: "outside the loop: one variable shared by every task." },
+          { text: "await sleep(5);", tip: "by the time each task wakes, the loop is over." },
+          { text: "return current;", tip: "every task reads the same variable — and it says east." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        content:
+          "when every line names the same thing, look for something shared that each task reads late. give each task its own copy: declare it inside the loop, or pass it in.",
+      },
+
+      // Section 5: lie four — the wait that doesn't wait
+      {
+        type: "text",
+        section: 5,
+        content:
+          "the fourth lie leaves holes. Promise.all only makes a promise. without await in front of it, nothing waits — the code below runs straight away, before the tasks have filled anything in.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `const slots = ["", ""];
+const jobs = [0, 1].map(async (i) => {
+  await sleep(5);
+  slots[i] = \`slot \${i} ready\`;
+});
+Promise.all(jobs);
+console.log(slots); // [ '', '' ]`,
+        hotspots: [
+          { text: "Promise.all(jobs);", tip: "a promise, made and dropped. no await, so no waiting." },
+          { text: "// [ '', '' ]", tip: "printed before a single job finished. the jobs still run — later, after nobody's looking." },
+        ],
+      },
+      {
+        type: "text",
+        section: 5,
+        content: "blank output where results should be means somebody read before the work was done. find the promise nobody awaited.",
+      },
+
+      // Section 6: how to work the duel
+      {
+        type: "text",
+        section: 6,
+        content:
+          "fix one lie, run again. each fix uncovers the next symptom — the crash hides the dead counter, the counter hides the cloned names, the names hide the holes. run is free. read the output like a witness statement: what does it claim, and which line made it say that.",
+      },
+      {
+        type: "text",
+        section: 6,
+        important: true,
+        content: "it parses. so did every bug that ever shipped. run it, read it, then believe it. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, content: "crash on null: find where it was set, not where it broke." },
+      {
+        type: "code",
+        section: 0,
+        content: `this.doors = null;
+b.doors["east"] = true; // TypeError`,
+      },
+      { type: "text", section: 1, content: "count never moves: is the ++ on the field or a copy?" },
+      {
+        type: "code",
+        section: 1,
+        content: `let { points } = this;
+points++; // a copy`,
+      },
+      { type: "text", section: 2, content: "every line the same: something shared, read late." },
+      {
+        type: "code",
+        section: 2,
+        content: `let current; // one for every task`,
+      },
+      { type: "text", section: 3, content: "blank results: a promise nobody awaited." },
+      {
+        type: "code",
+        section: 3,
+        content: `Promise.all(jobs); // made, never awaited`,
+      },
+    ],
+  },
 };

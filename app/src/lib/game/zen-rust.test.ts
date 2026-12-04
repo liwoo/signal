@@ -44,6 +44,17 @@ const WINDOW = RS["chapter-08:window"];
 const HAIL = RS["chapter-09:hail"];
 const FIRST = RS["chapter-09:first"];
 const TIMEOUT = RS["chapter-09:timeout"];
+const LOCK = RS["chapter-10:lock"];
+const SWEEP = RS["chapter-10:sweep"];
+const SNAPSHOT = RS["chapter-10:snapshot"];
+const PULSE = RS["chapter-10:pulse"];
+const PARSE = RS["chapter-10.2:parse"];
+const DEADLINE = RS["chapter-10.2:deadline"];
+const LOG = RS["chapter-10.2:log"];
+const LOCATION = RS["chapter-11:location"];
+const MANIFEST = RS["chapter-11:manifest"];
+const FETCH = RS["chapter-11:fetch"];
+const VALIDATE_LOC = RS["chapter-11:validate"];
 
 // [rule id, code that follows it, code that misses it]
 const CASES: [string, string, string][] = [
@@ -267,6 +278,105 @@ const CASES: [string, string, string][] = [
     ),
   ],
   ["rs_sweep_no_wait", TIMEOUT, TIMEOUT.replace("ch.try_recv()", "ch.recv_timeout(Duration::from_millis(10))")],
+  // Act IV
+  ["rs_one_statement_per_line", RS["chapter-10:scaffold"], 'fn main() {\n    let n = 1; println!("{}", n);\n}'],
+  [
+    "rs_data_inside_mutex",
+    LOCK,
+    LOCK.replace("    entries: Mutex<Vec<String>>,", "    lock: Mutex<()>,\n    entries: Mutex<Vec<String>>,"),
+  ],
+  ["rs_shared_self", LOCK, LOCK.replace("fn record(&self", "fn record(&mut self")],
+  ["rs_arc_clone_explicit", SWEEP, SWEEP.replace("let log = Arc::clone(log);", "let log = log.clone();")],
+  [
+    "rs_record_not_lock",
+    SWEEP,
+    SWEEP.replace("log.record(format!(", "log.entries.lock().unwrap().push(format!("),
+  ],
+  [
+    "rs_short_lock",
+    SNAPSHOT,
+    SNAPSHOT.replace(
+      "let mut out = self.entries.lock().unwrap().clone();",
+      "let entries = self.entries.lock().unwrap();\n        let mut out = entries.clone();",
+    ),
+  ],
+  [
+    "rs_snapshot_owned",
+    SNAPSHOT,
+    SNAPSHOT.replace(
+      "fn snapshot(&self) -> Vec<String> {\n        let mut out = self.entries.lock().unwrap().clone();\n        out.sort();\n        out\n    }",
+      "fn snapshot(&self) -> std::sync::MutexGuard<'_, Vec<String>> {\n        self.entries.lock().unwrap()\n    }",
+    ),
+  ],
+  ["rs_atomic_counter", PULSE, PULSE.replace("fn pulse(total: &Arc<AtomicU64>,", "fn pulse(total: &Arc<Mutex<u64>>,")],
+  [
+    "rs_one_atomic_step",
+    PULSE,
+    PULSE.replace("total.fetch_add(1, Ordering::SeqCst);", "let n = total.load(Ordering::SeqCst);\n                total.store(n + 1, Ordering::SeqCst);"),
+  ],
+  ["rs_one_atomic_step", PULSE.replaceAll("Ordering::SeqCst", "Ordering::Relaxed"), PULSE.replace("total.fetch_add(1, Ordering::SeqCst);", "total.store(readings as u64, Ordering::SeqCst);")],
+  ["rs_closing_brace_own_line", RS["chapter-10.2:scaffold"], 'fn main() {\n    println!("Hello World"); }'],
+  ["rs_parse_errors_up", PARSE, PARSE.replace("piece.parse::<u64>().map_err(|e| e.to_string())", "Ok(piece.parse::<u64>().unwrap())")],
+  [
+    "rs_split_once",
+    PARSE,
+    PARSE.replace(
+      "let (date, time) = s.split_once(' ').ok_or(\"no space between date and time\")?;",
+      "let halves: Vec<&str> = s.split(' ').collect();\n    let (date, time) = (halves[0], halves[1]);",
+    ),
+  ],
+  [
+    "rs_checked_sub",
+    DEADLINE,
+    DEADLINE.replace(
+      /match dead\.clock\.checked_sub\(now\.clock\) \{[\s\S]*?\n    \}\n\}/,
+      'if now.clock >= dead.clock {\n        return "EXPIRED".to_string();\n    }\n    let mins = (dead.clock - now.clock).as_secs() / 60;\n    format!("{}h{:02}m remaining", mins / 60, mins % 60)\n}',
+    ),
+  ],
+  [
+    "rs_pad_with_format",
+    DEADLINE,
+    DEADLINE.replace(
+      'format!("{}h{:02}m remaining", mins / 60, mins % 60)',
+      'let pad = if mins % 60 < 10 { "0" } else { "" };\n            format!("{}h{}{}m remaining", mins / 60, pad, mins % 60)',
+    ),
+  ],
+  [
+    "rs_reuse_parser",
+    LOG,
+    LOG.replace(
+      "if let Ok(t) = parse_ghost_time(stamp) {",
+      "if let Some((_, hms)) = stamp.split_once(' ') {\n            let p: Vec<u64> = hms.split(':').map(|x| x.parse::<u64>().unwrap_or(0)).collect();\n            let t = GhostTime { month: 0, day: 0, clock: Duration::from_secs(p[0] * 3600 + p[1] * 60 + p[2]) };",
+    ),
+  ],
+  ["rs_is_empty", LOG, LOG.replace("if events.is_empty() {", "if events.len() == 0 {")],
+  ["rs_spaces_not_tabs", RS["chapter-11:scaffold"], 'fn main() {\n\tprintln!("Hello World");\n}'],
+  ["rs_no_unwrap_network", LOCATION, LOCATION.replace("let v = json::from_str(data)?;", "let v = json::from_str(data).unwrap();")],
+  ["rs_no_raw_ident", LOCATION, LOCATION.replace("    kind: String,", "    r#type: String,").replace("kind: v[", "r#type: v[")],
+  [
+    "rs_one_location_mapper",
+    MANIFEST,
+    MANIFEST.replace(
+      "locations.push(location_from(item)?);",
+      'locations.push(Location {\n            kind: item["type"].as_str().ok_or("missing type")?.to_string(),\n            address: item["address"].as_str().ok_or("missing address")?.to_string(),\n        });',
+    ),
+  ],
+  ["rs_read_the_flag", MANIFEST, MANIFEST.replace('verified: v["verified"].as_bool().ok_or("missing verified")?,', "verified: true,")],
+  [
+    "rs_status_before_body",
+    FETCH,
+    FETCH.replace('    if resp.status() != 200 {\n        return Err(format!("relay returned {}", resp.status()));\n    }\n', ""),
+  ],
+  ["rs_get_question", FETCH, FETCH.replace("let resp = relay::get(url)?;", "let resp = relay::get(url).unwrap();")],
+  [
+    "rs_iter_any",
+    VALIDATE_LOC,
+    VALIDATE_LOC.replace(
+      "if safe.iter().any(|d| loc.address.contains(d)) {",
+      "let mut found = false;\n    for d in safe {\n        if loc.address.contains(d) {\n            found = true;\n        }\n    }\n    if found {",
+    ),
+  ],
+  ["rs_debug_quotes", VALIDATE_LOC, VALIDATE_LOC.replace('"address {:?} is outside', '"address \\"{}\\" is outside')],
 ];
 
 describe("rust zen rules", () => {

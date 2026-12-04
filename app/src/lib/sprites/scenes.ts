@@ -2423,3 +2423,804 @@ export const BOSS_03_COMPLETE_SCENES: SceneDefinition[] = [
     ],
   },
 ];
+
+// ════════════════════════════════════════════════════════════════════
+// ACT IV · THE BREACH — film fallbacks for the exit-corridor levels.
+// Branch-neutral, like the levels: Kira is never on screen. Vasik is a
+// voice on a terminal and is never seen.
+// ════════════════════════════════════════════════════════════════════
+
+// ── CHAPTER 10 INTRO · EXIT CORRIDOR · SENSOR GRID ──────────────
+
+export const CHAPTER_10_INTRO_SCENES: SceneDefinition[] = [
+  // Shot 1: wide down the exit corridor. Title card.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 200, y: 470, animation: "idle" }],
+    camera: [
+      { x: 480, y: 320, zoom: 0.98, time: 0 },
+      { x: 500, y: 314, zoom: 1.1, time: 4400 },
+    ],
+    durationMs: 4400,
+    location: "EXIT CORRIDOR · SENSOR GRID",
+    caption: "the only way out. and the floor is listening.",
+    titleCard: { text: "CHAPTER 10", sub: "SENSOR SWEEP", atMs: 700, durationMs: 2800 },
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "facility-hum", volume: 0.08, fadeMs: 1800 },
+      { atMs: 200, action: "loop-start", sound: "tension-drone", volume: 0.04, fadeMs: 2000 },
+      { atMs: 1400, action: "sfx", sound: "keypad-beep", volume: 0.14 },
+    ],
+  },
+  // Shot 2: close — ten plates, one log.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 200, y: 470, animation: "idle" }],
+    camera: [
+      { x: 260, y: 390, zoom: 1.36, time: 0 },
+      { x: 270, y: 382, zoom: 1.5, time: 3600 },
+    ],
+    durationMs: 3600,
+    location: "EXIT CORRIDOR · SENSOR GRID",
+    caption: "ten pressure plates. every one reports to ghost.",
+    audio: [
+      { atMs: 400, action: "sfx", sound: "keypad-beep", volume: 0.16 },
+      { atMs: 1200, action: "sfx", sound: "keypad-beep", volume: 0.12 },
+      { atMs: 2000, action: "sfx", sound: "keypad-beep", volume: 0.1 },
+    ],
+  },
+  // Shot 3: threat — the sweep team walks the line.
+  {
+    background: "corridor",
+    transition: "glitch",
+    actors: [
+      {
+        type: "guard",
+        x: 524,
+        y: 330,
+        animation: "walk-down",
+        path: [{ x: 506, y: 560, duration: 3800 }],
+      },
+    ],
+    camera: [
+      { x: 520, y: 382, zoom: 1.05, time: 0 },
+      { x: 514, y: 402, zoom: 1.16, time: 3800 },
+    ],
+    dutch: 0.024,
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · SWEEP LANE",
+    caption: "a sweep team walking the clear lanes. wait for his back.",
+    shakes: [
+      { atMs: 2800, durationMs: 220, intensity: 1.6 },
+      { atMs: 3300, durationMs: 240, intensity: 2.2 },
+    ],
+    audio: [
+      { atMs: 200, action: "sfx", sound: "dread-sting", volume: 0.34 },
+      { atMs: 300, action: "footsteps", count: 7, intervalMs: 460, volume: 0.4, variant: "boots" },
+    ],
+  },
+  // Shot 4: tracking — between the plates to the feed alcove.
+  {
+    background: "corridor",
+    actors: [
+      {
+        type: "maya",
+        x: 120,
+        y: 470,
+        animation: "walk-right",
+        path: [{ x: 560, y: 460, duration: 2800 }],
+        endAnimation: "hack",
+      },
+    ],
+    camera: [
+      { x: 400, y: 330, zoom: 1.08, time: 0 },
+      { x: 540, y: 330, zoom: 1.24, time: 3000 },
+    ],
+    durationMs: 4200,
+    advance: "on-action",
+    location: "EXIT CORRIDOR · FEED ALCOVE",
+    caption: "between the plates. reeves' pages by the junction box.",
+    audio: [{ atMs: 100, action: "footsteps", count: 6, intervalMs: 440, volume: 0.22 }],
+  },
+  // Shot 5: insert — Reeves wants the mirror exact.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 360, zoom: 1.4, time: 0 },
+      { x: 570, y: 352, zoom: 1.54, time: 3600 },
+    ],
+    durationMs: 3600,
+    location: "EXIT CORRIDOR · FEED LINES",
+    caption: "reeves: a torn mirror shows an empty corridor that isn't.",
+    audio: [
+      { atMs: 300, action: "sfx", sound: "message-receive", volume: 0.3 },
+      { atMs: 1500, action: "sfx", sound: "maya-typing", volume: 0.2 },
+    ],
+  },
+  // Shot 6: on the feed — ten writers, one log.
+  {
+    background: "corridor",
+    transition: "flash",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 356, zoom: 1.46, time: 0 },
+      { x: 572, y: 348, zoom: 1.6, time: 3200 },
+    ],
+    durationMs: 3200,
+    location: "EXIT CORRIDOR · FEED LINES",
+    caption: "ten writers and one log. it needs a lock.",
+    flashes: [{ atMs: 300, durationMs: 480, color: C.termBright, intensity: 0.28 }],
+    audio: [{ atMs: 300, action: "sfx", sound: "terminal-beep", volume: 0.3 }],
+  },
+];
+
+// ── CHAPTER 10 COMPLETE ─────────────────────────────────────────
+
+export const CHAPTER_10_COMPLETE_SCENES: SceneDefinition[] = [
+  // Win 1: the mirror holds.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 360, zoom: 1.36, time: 0 },
+      { x: 570, y: 352, zoom: 1.48, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · FEED LINES",
+    caption: "ten for ten. not one write torn.",
+    titleCard: { text: "GRID MIRROR STABLE", sub: "10/10 SENSORS · 10000 PULSES", atMs: 900, durationMs: 2400 },
+    flashes: [{ atMs: 600, durationMs: 560, color: C.signalBright, intensity: 0.34 }],
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "facility-hum", volume: 0.08, fadeMs: 1000 },
+      { atMs: 600, action: "sfx", sound: "handshake-confirm", volume: 0.5 },
+    ],
+  },
+  // Win 2: a timestamp from the future.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 540, y: 350, zoom: 1.42, time: 0 },
+      { x: 548, y: 344, zoom: 1.56, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · FEED LINES",
+    caption: "sensor six logged forty minutes from now. sensors don't log the future.",
+    glitches: [{ atMs: 1800, durationMs: 200 }],
+    audio: [
+      { atMs: 300, action: "sfx", sound: "terminal-beep", volume: 0.22 },
+      { atMs: 1800, action: "sfx", sound: "dread-sting", volume: 0.34 },
+    ],
+  },
+  // Win 3: Reeves — what clock is GHOST on.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "idle" }],
+    camera: [
+      { x: 560, y: 340, zoom: 1.44, time: 0 },
+      { x: 566, y: 334, zoom: 1.54, time: 3400 },
+    ],
+    durationMs: 3400,
+    location: "EXIT CORRIDOR · SENSOR GRID",
+    caption: "reeves: then the grid is not on our clock.",
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "heartbeat-slow", volume: 0.16, fadeMs: 1200 },
+      { atMs: 300, action: "sfx", sound: "message-receive", volume: 0.3 },
+    ],
+  },
+  // Win 4: two doors east, to the security hub. Chapter card.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [
+      {
+        type: "maya",
+        x: 120,
+        y: 460,
+        animation: "walk-right",
+        path: [{ x: 520, y: 460, duration: 2600 }],
+      },
+    ],
+    camera: [
+      { x: 400, y: 300, zoom: 1.0, time: 0 },
+      { x: 560, y: 296, zoom: 1.12, time: 4000 },
+    ],
+    durationMs: 4000,
+    location: "EXIT CORRIDOR · TO THE SECURITY HUB",
+    caption: "we do the math ourselves. every timestamp.",
+    titleCard: { text: "CHAPTER 10 COMPLETE", sub: "NEXT · COUNTDOWN CLOCK", atMs: 1200, durationMs: 2600 },
+    audio: [
+      { atMs: 0, action: "loop-stop", sound: "facility-hum", fadeMs: 1200 },
+      { atMs: 0, action: "loop-stop", sound: "heartbeat-slow", fadeMs: 1500 },
+      { atMs: 0, action: "loop-start", sound: "corridor-ambient", volume: 0.1, fadeMs: 800 },
+      { atMs: 100, action: "footsteps", count: 6, intervalMs: 430, volume: 0.3 },
+    ],
+  },
+];
+
+// ── CHAPTER 10.2 INTRO · EXIT CORRIDOR · SECURITY HUB ───────────
+
+export const CHAPTER_10_2_INTRO_SCENES: SceneDefinition[] = [
+  // Shot 1: wide on the hub — a wall of monitors. Title card.
+  {
+    background: "server",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 260, y: 476, animation: "idle" }],
+    camera: [
+      { x: 480, y: 330, zoom: 0.98, time: 0 },
+      { x: 500, y: 324, zoom: 1.1, time: 4400 },
+    ],
+    durationMs: 4400,
+    location: "EXIT CORRIDOR · SECURITY HUB",
+    caption: "every clock in the building answers to one.",
+    titleCard: { text: "CHAPTER 10.2", sub: "COUNTDOWN CLOCK", atMs: 700, durationMs: 2800 },
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "facility-hum", volume: 0.08, fadeMs: 1800 },
+      { atMs: 200, action: "loop-start", sound: "tension-drone", volume: 0.04, fadeMs: 2000 },
+      { atMs: 1000, action: "sfx", sound: "countdown-tick", volume: 0.16 },
+    ],
+  },
+  // Shot 2: close — twelve hours, says GHOST.
+  {
+    background: "server",
+    actors: [{ type: "maya", x: 260, y: 476, animation: "idle" }],
+    camera: [
+      { x: 300, y: 386, zoom: 1.36, time: 0 },
+      { x: 310, y: 378, zoom: 1.5, time: 3600 },
+    ],
+    durationMs: 3600,
+    location: "EXIT CORRIDOR · SECURITY HUB",
+    caption: "twelve hours from the breach, it says. then the doors seal for good.",
+    audio: [
+      { atMs: 400, action: "sfx", sound: "countdown-tick", volume: 0.2 },
+      { atMs: 1400, action: "sfx", sound: "countdown-tick", volume: 0.2 },
+      { atMs: 2400, action: "sfx", sound: "countdown-tick", volume: 0.2 },
+    ],
+  },
+  // Shot 3: threat — the operator on his rounds.
+  {
+    background: "corridor",
+    transition: "glitch",
+    actors: [
+      {
+        type: "guard",
+        x: 524,
+        y: 330,
+        animation: "walk-down",
+        path: [{ x: 506, y: 560, duration: 3800 }],
+      },
+    ],
+    camera: [
+      { x: 520, y: 382, zoom: 1.05, time: 0 },
+      { x: 514, y: 402, zoom: 1.16, time: 3800 },
+    ],
+    dutch: 0.024,
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · HUB FLOOR",
+    caption: "the hub operator. stay out of his light.",
+    shakes: [{ atMs: 3000, durationMs: 240, intensity: 2 }],
+    audio: [
+      { atMs: 200, action: "sfx", sound: "dread-sting", volume: 0.32 },
+      { atMs: 300, action: "footsteps", count: 7, intervalMs: 460, volume: 0.4, variant: "boots" },
+    ],
+  },
+  // Shot 4: tracking — past the monitor banks to the dais.
+  {
+    background: "server",
+    actors: [
+      {
+        type: "maya",
+        x: 240,
+        y: 476,
+        animation: "walk-right",
+        path: [{ x: 560, y: 460, duration: 2400 }],
+        endAnimation: "hack",
+      },
+    ],
+    camera: [
+      { x: 420, y: 340, zoom: 1.15, time: 0 },
+      { x: 540, y: 336, zoom: 1.28, time: 2600 },
+    ],
+    durationMs: 3800,
+    advance: "on-action",
+    location: "EXIT CORRIDOR · COUNTDOWN DAIS",
+    caption: "reeves' pages under the console. then the master clock.",
+    audio: [{ atMs: 100, action: "footsteps", count: 5, intervalMs: 460, volume: 0.24 }],
+  },
+  // Shot 5: on the master countdown — trust arithmetic.
+  {
+    background: "server",
+    transition: "flash",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 356, zoom: 1.46, time: 0 },
+      { x: 572, y: 348, zoom: 1.6, time: 3600 },
+    ],
+    durationMs: 3600,
+    location: "EXIT CORRIDOR · MASTER COUNTDOWN",
+    caption: "reeves: trust arithmetic, not displays.",
+    flashes: [{ atMs: 300, durationMs: 480, color: C.dangerBright, intensity: 0.24 }],
+    audio: [
+      { atMs: 300, action: "sfx", sound: "warning-beep", volume: 0.26 },
+      { atMs: 1400, action: "sfx", sound: "message-receive", volume: 0.3 },
+    ],
+  },
+];
+
+// ── CHAPTER 10.2 COMPLETE ───────────────────────────────────────
+
+export const CHAPTER_10_2_COMPLETE_SCENES: SceneDefinition[] = [
+  // Win 1: the log, in minutes since the breach.
+  {
+    background: "server",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 360, zoom: 1.36, time: 0 },
+      { x: 570, y: 352, zoom: 1.48, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · MASTER COUNTDOWN",
+    caption: "shaft accessed, plus forty five. floor two, plus two twenty five.",
+    flashes: [{ atMs: 600, durationMs: 560, color: C.termBright, intensity: 0.34 }],
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "facility-hum", volume: 0.08, fadeMs: 1000 },
+      { atMs: 600, action: "sfx", sound: "handshake-confirm", volume: 0.5 },
+    ],
+  },
+  // Win 2: three stolen hours.
+  {
+    background: "server",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 540, y: 350, zoom: 1.42, time: 0 },
+      { x: 548, y: 344, zoom: 1.58, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · MASTER COUNTDOWN",
+    caption: "three hours between them. that climb took twenty minutes.",
+    titleCard: { text: "THREE STOLEN HOURS", atMs: 1400, durationMs: 2200 },
+    glitches: [{ atMs: 1200, durationMs: 220 }],
+    audio: [{ atMs: 1200, action: "sfx", sound: "dread-sting", volume: 0.36 }],
+  },
+  // Win 3: Reeves — GHOST is playing with time.
+  {
+    background: "server",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "idle" }],
+    camera: [
+      { x: 560, y: 340, zoom: 1.44, time: 0 },
+      { x: 566, y: 334, zoom: 1.54, time: 3400 },
+    ],
+    durationMs: 3400,
+    location: "EXIT CORRIDOR · SECURITY HUB",
+    caption: "reeves: ghost is playing with time. the twelve hours might not be real.",
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "heartbeat-slow", volume: 0.16, fadeMs: 1200 },
+      { atMs: 300, action: "sfx", sound: "message-receive", volume: 0.3 },
+    ],
+  },
+  // Win 4: to the uplink closet. Chapter card.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [
+      {
+        type: "maya",
+        x: 120,
+        y: 460,
+        animation: "walk-right",
+        path: [{ x: 520, y: 460, duration: 2600 }],
+      },
+    ],
+    camera: [
+      { x: 400, y: 300, zoom: 1.0, time: 0 },
+      { x: 560, y: 296, zoom: 1.12, time: 4000 },
+    ],
+    durationMs: 4000,
+    location: "EXIT CORRIDOR · TO UPLINK CLOSET 2",
+    caption: "we stop waiting for his deadline.",
+    titleCard: { text: "CHAPTER 10.2 COMPLETE", sub: "NEXT · CONTACT RETRIEVAL", atMs: 1200, durationMs: 2600 },
+    audio: [
+      { atMs: 0, action: "loop-stop", sound: "facility-hum", fadeMs: 1200 },
+      { atMs: 0, action: "loop-stop", sound: "heartbeat-slow", fadeMs: 1500 },
+      { atMs: 0, action: "loop-start", sound: "corridor-ambient", volume: 0.1, fadeMs: 800 },
+      { atMs: 100, action: "footsteps", count: 6, intervalMs: 430, volume: 0.3 },
+    ],
+  },
+];
+
+// ── CHAPTER 11 INTRO · EXIT CORRIDOR · UPLINK CLOSET 2 ──────────
+
+export const CHAPTER_11_INTRO_SCENES: SceneDefinition[] = [
+  // Shot 1: the corridor outside the closet. Title card.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 200, y: 470, animation: "idle" }],
+    camera: [
+      { x: 480, y: 320, zoom: 0.98, time: 0 },
+      { x: 500, y: 314, zoom: 1.1, time: 4400 },
+    ],
+    durationMs: 4400,
+    location: "EXIT CORRIDOR · UPLINK CLOSET 2",
+    caption: "the only line to the safe house runs through that closet.",
+    titleCard: { text: "CHAPTER 11", sub: "CONTACT RETRIEVAL", atMs: 700, durationMs: 2800 },
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "facility-hum", volume: 0.07, fadeMs: 1800 },
+      { atMs: 200, action: "loop-start", sound: "dark-drone-1", volume: 0.05, fadeMs: 2000 },
+    ],
+  },
+  // Shot 2: threat — the audit sweep comes down the corridor.
+  {
+    background: "corridor",
+    transition: "glitch",
+    actors: [
+      {
+        type: "guard",
+        x: 524,
+        y: 330,
+        animation: "walk-down",
+        path: [{ x: 506, y: 560, duration: 3800 }],
+      },
+    ],
+    camera: [
+      { x: 520, y: 382, zoom: 1.05, time: 0 },
+      { x: 514, y: 402, zoom: 1.16, time: 3800 },
+    ],
+    dutch: 0.024,
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · AUDIT SWEEP",
+    caption: "an audit sweep. he checks every door.",
+    shakes: [{ atMs: 3000, durationMs: 240, intensity: 2 }],
+    audio: [
+      { atMs: 200, action: "sfx", sound: "warning-beep", volume: 0.28 },
+      { atMs: 300, action: "footsteps", count: 7, intervalMs: 460, volume: 0.4, variant: "boots" },
+    ],
+  },
+  // Shot 3: in the dark between the racks — hold still.
+  {
+    background: "server",
+    actors: [{ type: "maya", x: 300, y: 470, animation: "idle" }],
+    camera: [
+      { x: 320, y: 380, zoom: 1.4, time: 0 },
+      { x: 326, y: 372, zoom: 1.56, time: 4000 },
+    ],
+    durationMs: 4000,
+    location: "UPLINK CLOSET 2 · BETWEEN THE RACKS",
+    caption: "boots at the door. don't breathe.",
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "heartbeat-fast", volume: 0.18, fadeMs: 600 },
+      { atMs: 300, action: "footsteps", count: 4, intervalMs: 520, volume: 0.2, variant: "boots" },
+      { atMs: 3200, action: "loop-stop", sound: "heartbeat-fast", fadeMs: 800 },
+    ],
+  },
+  // Shot 4: tracking — the pages, then the uplink console.
+  {
+    background: "server",
+    actors: [
+      {
+        type: "maya",
+        x: 300,
+        y: 470,
+        animation: "walk-right",
+        path: [{ x: 560, y: 460, duration: 2200 }],
+        endAnimation: "hack",
+      },
+    ],
+    camera: [
+      { x: 420, y: 340, zoom: 1.15, time: 0 },
+      { x: 540, y: 336, zoom: 1.28, time: 2400 },
+    ],
+    durationMs: 3600,
+    advance: "on-action",
+    location: "UPLINK CLOSET 2 · CONSOLE",
+    caption: "reeves' pages behind the patch panel. then the uplink.",
+    audio: [{ atMs: 100, action: "footsteps", count: 4, intervalMs: 480, volume: 0.2 }],
+  },
+  // Shot 5: on the uplink — someone else is on this network.
+  {
+    background: "server",
+    transition: "flash",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 356, zoom: 1.46, time: 0 },
+      { x: 572, y: 348, zoom: 1.6, time: 3600 },
+    ],
+    durationMs: 3600,
+    location: "UPLINK CLOSET 2 · CONSOLE",
+    caption: "reeves: check every field. someone else is on this network.",
+    flashes: [{ atMs: 300, durationMs: 480, color: C.termBright, intensity: 0.26 }],
+    audio: [
+      { atMs: 300, action: "sfx", sound: "terminal-beep", volume: 0.28 },
+      { atMs: 1200, action: "sfx", sound: "message-receive", volume: 0.3 },
+    ],
+  },
+];
+
+// ── CHAPTER 11 COMPLETE ─────────────────────────────────────────
+
+export const CHAPTER_11_COMPLETE_SCENES: SceneDefinition[] = [
+  // Win 1: rejected — the primary was rewritten.
+  {
+    background: "server",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 360, zoom: 1.36, time: 0 },
+      { x: 570, y: 352, zoom: 1.5, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "UPLINK CLOSET 2 · CONSOLE",
+    caption: "ferryman's primary was pier 9. someone rewrote it in flight.",
+    titleCard: { text: "THE ADDRESS WAS REWRITTEN", sub: "REJECT · DISTRICT 4", atMs: 900, durationMs: 2400 },
+    flashes: [{ atMs: 500, durationMs: 520, color: C.dangerBright, intensity: 0.3 }],
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "facility-hum", volume: 0.07, fadeMs: 1000 },
+      { atMs: 500, action: "sfx", sound: "warning-beep", volume: 0.36 },
+    ],
+  },
+  // Win 2: Vasik on the wire.
+  {
+    background: "server",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 540, y: 350, zoom: 1.44, time: 0 },
+      { x: 548, y: 344, zoom: 1.6, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "UPLINK CLOSET 2 · CONSOLE",
+    caption: "vasik: you'd have liked district 4. very few exits.",
+    glitches: [{ atMs: 400, durationMs: 240 }],
+    dutch: 0.02,
+    audio: [
+      { atMs: 400, action: "sfx", sound: "dread-sting", volume: 0.36 },
+      { atMs: 600, action: "sfx", sound: "message-receive", volume: 0.3 },
+    ],
+  },
+  // Win 3: the backup.
+  {
+    background: "server",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "idle" }],
+    camera: [
+      { x: 560, y: 340, zoom: 1.44, time: 0 },
+      { x: 566, y: 334, zoom: 1.54, time: 3400 },
+    ],
+    durationMs: 3400,
+    location: "UPLINK CLOSET 2",
+    caption: "we use the backup. rell foundry. tell no one on this channel.",
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "heartbeat-slow", volume: 0.16, fadeMs: 1200 },
+      { atMs: 1800, action: "sfx", sound: "message-receive", volume: 0.24 },
+    ],
+  },
+  // Win 4: back to the exit corridor. Chapter card.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [
+      {
+        type: "maya",
+        x: 120,
+        y: 460,
+        animation: "walk-right",
+        path: [{ x: 520, y: 460, duration: 2600 }],
+      },
+    ],
+    camera: [
+      { x: 400, y: 300, zoom: 1.0, time: 0 },
+      { x: 560, y: 296, zoom: 1.12, time: 4000 },
+    ],
+    durationMs: 4000,
+    location: "EXIT CORRIDOR",
+    caption: "reeves: then we stop trusting this network. completely.",
+    titleCard: { text: "CHAPTER 11 COMPLETE", sub: "NEXT · VASIK · TERMINAL 2", atMs: 1200, durationMs: 2600 },
+    audio: [
+      { atMs: 0, action: "loop-stop", sound: "facility-hum", fadeMs: 1200 },
+      { atMs: 0, action: "loop-stop", sound: "heartbeat-slow", fadeMs: 1500 },
+      { atMs: 0, action: "loop-start", sound: "corridor-ambient", volume: 0.1, fadeMs: 800 },
+      { atMs: 100, action: "footsteps", count: 6, intervalMs: 430, volume: 0.3 },
+    ],
+  },
+];
+
+// ── BOSS 4 INTRO · EXIT CORRIDOR · TERMINAL 2 ───────────────────
+// Every screen goes black; Vasik opens a direct channel. Never seen.
+
+export const BOSS_04_INTRO_SCENES: SceneDefinition[] = [
+  // Shot 1: the corridor — and every screen dies at once. Title card.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 200, y: 470, animation: "idle" }],
+    camera: [
+      { x: 480, y: 320, zoom: 0.98, time: 0 },
+      { x: 500, y: 314, zoom: 1.1, time: 4600 },
+    ],
+    durationMs: 4600,
+    location: "EXIT CORRIDOR · TERMINAL 2",
+    caption: "every screen in the corridor just went black.",
+    titleCard: { text: "BOSS", sub: "VASIK · TERMINAL 2", atMs: 1200, durationMs: 3000 },
+    flashes: [{ atMs: 500, durationMs: 300, color: C.dangerBright, intensity: 0.4 }],
+    shakes: [{ atMs: 500, durationMs: 280, intensity: 2.4 }],
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "tension-drone", volume: 0.06, fadeMs: 1600 },
+      { atMs: 500, action: "sfx", sound: "power-down", volume: 0.4 },
+      { atMs: 900, action: "loop-start", sound: "dark-drone-2", volume: 0.08, fadeMs: 1800 },
+    ],
+  },
+  // Shot 2: five sealed doors down the route.
+  {
+    background: "corridor",
+    actors: [],
+    camera: [
+      { x: 520, y: 300, zoom: 1.2, time: 0 },
+      { x: 520, y: 290, zoom: 1.42, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · THE ROUTE",
+    caption: "five doors between us and the city. all of them sealed.",
+    audio: [
+      { atMs: 300, action: "sfx", sound: "alert-beep", volume: 0.22 },
+      { atMs: 2200, action: "sfx", sound: "knock-heavy", volume: 0.2 },
+    ],
+  },
+  // Shot 3: tracking — the pages under Terminal 2.
+  {
+    background: "corridor",
+    actors: [
+      {
+        type: "maya",
+        x: 120,
+        y: 470,
+        animation: "walk-right",
+        path: [{ x: 560, y: 460, duration: 2600 }],
+        endAnimation: "hack",
+      },
+    ],
+    camera: [
+      { x: 400, y: 330, zoom: 1.08, time: 0 },
+      { x: 540, y: 330, zoom: 1.24, time: 2800 },
+    ],
+    durationMs: 4000,
+    advance: "on-action",
+    location: "EXIT CORRIDOR · TERMINAL 2",
+    caption: "reeves' pages taped under the terminal. one screen still lit.",
+    audio: [{ atMs: 100, action: "footsteps", count: 6, intervalMs: 440, volume: 0.22 }],
+  },
+  // Shot 4: the channel opens — Vasik.
+  {
+    background: "corridor",
+    transition: "glitch",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 356, zoom: 1.46, time: 0 },
+      { x: 572, y: 348, zoom: 1.62, time: 4200 },
+    ],
+    dutch: 0.024,
+    durationMs: 4200,
+    location: "EXIT CORRIDOR · VASIK'S CHANNEL",
+    caption: "vasik: we haven't been properly introduced, ms. chen.",
+    glitches: [{ atMs: 200, durationMs: 220 }],
+    audio: [
+      { atMs: 300, action: "sfx", sound: "keypress-1", volume: 0.3 },
+      { atMs: 600, action: "sfx", sound: "keypress-2", volume: 0.3 },
+      { atMs: 900, action: "sfx", sound: "keypress-3", volume: 0.3 },
+      { atMs: 1200, action: "sfx", sound: "dread-sting", volume: 0.34 },
+    ],
+  },
+  // Shot 5: four improvements.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 572, y: 350, zoom: 1.6, time: 0 },
+      { x: 580, y: 342, zoom: 1.76, time: 3800 },
+    ],
+    durationMs: 3800,
+    location: "EXIT CORRIDOR · VASIK'S CHANNEL",
+    caption: "vasik: your route compiler. improved. four improvements.",
+    flashes: [{ atMs: 2400, durationMs: 420, color: C.dangerBright, intensity: 0.26 }],
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "heartbeat-slow", volume: 0.16, fadeMs: 1200 },
+      { atMs: 400, action: "sfx", sound: "message-receive", volume: 0.32 },
+      { atMs: 2400, action: "sfx", sound: "warning-beep", volume: 0.26 },
+    ],
+  },
+];
+
+// ── BOSS 4 COMPLETE ─────────────────────────────────────────────
+
+export const BOSS_04_COMPLETE_SCENES: SceneDefinition[] = [
+  // Win 1: route compiled — then four seconds of nothing.
+  {
+    background: "corridor",
+    transition: "dissolve",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "hack" }],
+    camera: [
+      { x: 560, y: 356, zoom: 1.4, time: 0 },
+      { x: 570, y: 348, zoom: 1.5, time: 4000 },
+    ],
+    durationMs: 4000,
+    location: "EXIT CORRIDOR · TERMINAL 2",
+    caption: "route compiled. every hop.",
+    titleCard: { text: "ROUTE COMPILED", sub: "VASIK · TERMINAL 2", atMs: 700, durationMs: 2600 },
+    flashes: [{ atMs: 400, durationMs: 560, color: C.signalBright, intensity: 0.36 }],
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "dark-drone-2", volume: 0.07, fadeMs: 1200 },
+      { atMs: 400, action: "sfx", sound: "handshake-confirm", volume: 0.5 },
+    ],
+  },
+  // Win 2: Vasik — not luck, then. Eleven checkpoints.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "idle" }],
+    camera: [
+      { x: 540, y: 350, zoom: 1.44, time: 0 },
+      { x: 548, y: 344, zoom: 1.6, time: 4200 },
+    ],
+    durationMs: 4200,
+    location: "EXIT CORRIDOR · VASIK'S CHANNEL",
+    caption: "vasik: not luck, then. the grid outside is mine too. eleven checkpoints.",
+    glitches: [{ atMs: 300, durationMs: 200 }],
+    audio: [
+      { atMs: 300, action: "sfx", sound: "keypress-1", volume: 0.28 },
+      { atMs: 600, action: "sfx", sound: "message-receive", volume: 0.3 },
+    ],
+  },
+  // Win 3: bring the same hands.
+  {
+    background: "corridor",
+    actors: [{ type: "maya", x: 560, y: 460, animation: "idle" }],
+    camera: [
+      { x: 560, y: 340, zoom: 1.5, time: 0 },
+      { x: 566, y: 334, zoom: 1.62, time: 3600 },
+    ],
+    durationMs: 3600,
+    location: "EXIT CORRIDOR · VASIK'S CHANNEL",
+    caption: "vasik: bring the same hands. i'll bring a keyboard.",
+    audio: [
+      { atMs: 0, action: "loop-start", sound: "heartbeat-slow", volume: 0.16, fadeMs: 1200 },
+      { atMs: 500, action: "sfx", sound: "dread-sting", volume: 0.32 },
+    ],
+  },
+  // Win 4: the doors unbolt in sequence; out toward the city. Act card.
+  {
+    background: "corridor",
+    transition: "flash",
+    actors: [
+      {
+        type: "maya",
+        x: 120,
+        y: 460,
+        animation: "walk-right",
+        path: [{ x: 520, y: 460, duration: 2800 }],
+      },
+    ],
+    camera: [
+      { x: 400, y: 300, zoom: 1.0, time: 0 },
+      { x: 560, y: 296, zoom: 1.14, time: 4400 },
+    ],
+    durationMs: 4400,
+    location: "EXIT CORRIDOR · ALL SEGMENTS GREEN",
+    caption: "he's not defending anymore. he's challenging.",
+    titleCard: { text: "ACT IV COMPLETE", sub: "NEXT · SCOUT NETWORK", atMs: 1600, durationMs: 2600 },
+    shakes: [
+      { atMs: 200, durationMs: 180, intensity: 1.4 },
+      { atMs: 700, durationMs: 180, intensity: 1.4 },
+      { atMs: 1200, durationMs: 180, intensity: 1.4 },
+    ],
+    audio: [
+      { atMs: 0, action: "loop-stop", sound: "dark-drone-2", fadeMs: 1500 },
+      { atMs: 0, action: "loop-stop", sound: "heartbeat-slow", fadeMs: 1500 },
+      { atMs: 0, action: "loop-start", sound: "corridor-ambient", volume: 0.1, fadeMs: 800 },
+      { atMs: 200, action: "sfx", sound: "door-slide", volume: 0.3 },
+      { atMs: 700, action: "sfx", sound: "door-slide", volume: 0.26 },
+      { atMs: 1200, action: "sfx", sound: "door-slide", volume: 0.22 },
+      { atMs: 1700, action: "sfx", sound: "door-slide", volume: 0.18 },
+      { atMs: 2200, action: "sfx", sound: "door-slide", volume: 0.14 },
+      { atMs: 300, action: "footsteps", count: 7, intervalMs: 430, volume: 0.3 },
+    ],
+  },
+];

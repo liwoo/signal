@@ -3,6 +3,7 @@ import { analyzeZen, getZenRules, type ZenRule } from "./zen";
 import { PYTHON_ZEN_RULES } from "./zen-python";
 import { PYTHON_ZEN_EXAMPLES } from "@/data/zen-examples.python";
 import { SOLUTIONS } from "@/lib/lang/fixtures";
+import { PY_ACT4_HARDCODED } from "@/lib/lang/act4.python.fixtures";
 
 const PY = SOLUTIONS.python;
 
@@ -171,6 +172,108 @@ const CASES: [string, string, string][] = [
   ["py_sweep_plain_def", PY["chapter-09:timeout"], PY["chapter-09:timeout"].replace("def sweep(task)", "async def sweep(task)")],
   ["py_timeout_from_param", PY["chapter-09:timeout"], PY["chapter-09:timeout"].replace("timeout=timeout_ms / 1000", "timeout=0.2")],
   ["py_empty_falsy", PY["chapter-09:timeout"], PY["chapter-09:timeout"].replace("if not done:", "if len(done) == 0:")],
+  // ── Act IV ──
+  ["py_no_backslash", 'print("Hello World")', 'print("Hello " + \\\n      "World")'],
+  [
+    "py_lock_spans_await",
+    PY["chapter-10:lock"],
+    PY["chapter-10:lock"].replace(
+      "        async with self.lock:\n            page = self.entries\n            await asyncio.sleep(0)\n            self.entries = page + [entry]",
+      "        page = self.entries\n        await asyncio.sleep(0)\n        async with self.lock:\n            self.entries = page + [entry]",
+    ),
+  ],
+  [
+    "py_state_in_init",
+    PY["chapter-10:lock"],
+    PY["chapter-10:lock"].replace("    def __init__(self):\n        self.lock = asyncio.Lock()\n        self.entries = []", "    lock = asyncio.Lock()\n    entries = []"),
+  ],
+  [
+    "py_sweep_gather",
+    PY["chapter-10:sweep"],
+    PY["chapter-10:sweep"].replace(
+      '    await asyncio.gather(*(log.record(f"sensor {i:02d}: clear") for i in range(1, sensors + 1)))',
+      '    for i in range(1, sensors + 1):\n        await log.record(f"sensor {i:02d}: clear")',
+    ),
+  ],
+  ["py_format_spec_pad", PY["chapter-10:sweep"], PY["chapter-10:sweep"].replace('f"sensor {i:02d}: clear"', '"sensor " + str(i).zfill(2) + ": clear"')],
+  [
+    "py_sorted_copy",
+    PY["chapter-10:snapshot"],
+    PY["chapter-10:snapshot"].replace("        return sorted(self.entries)", "        self.entries.sort()\n        return self.entries"),
+  ],
+  [
+    "py_reads_dont_mutate",
+    PY["chapter-10:snapshot"],
+    PY["chapter-10:snapshot"].replace("        return sorted(self.entries)", "        self.entries.sort()\n        return list(self.entries)"),
+  ],
+  ["py_atomic_statement", PY["chapter-10:pulse"], PY_ACT4_HARDCODED["chapter-10:pulse"]!],
+  ["py_underscore_unused", PY["chapter-10:pulse"], PY["chapter-10:pulse"].replace("for _ in range(readings)", "for r in range(readings)")],
+  ["py_no_star_import", 'print("Hello World")', 'from datetime import *\n\nprint("Hello World")'],
+  ["py_strptime_not_slicing", PY["chapter-10.2:parse"], PY_ACT4_HARDCODED["chapter-10.2:parse"]!],
+  [
+    "py_let_it_raise",
+    PY["chapter-10.2:parse"],
+    PY["chapter-10.2:parse"].replace(
+      '    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")',
+      '    try:\n        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")\n    except ValueError:\n        return None',
+    ),
+  ],
+  ["py_timedelta_math", PY["chapter-10.2:deadline"], PY_ACT4_HARDCODED["chapter-10.2:deadline"]!],
+  [
+    "py_divmod",
+    PY["chapter-10.2:deadline"],
+    PY["chapter-10.2:deadline"].replace(
+      "    hours, minutes = divmod(int(remaining.total_seconds() // 60), 60)",
+      "    total = int(remaining.total_seconds() // 60)\n    hours = total // 60\n    minutes = total % 60",
+    ),
+  ],
+  [
+    "py_zip_log",
+    PY["chapter-10.2:log"],
+    PY["chapter-10.2:log"].replace("for event, stamp in zip(events, times):", "for i in range(len(events)):\n        event, stamp = events[i], times[i]"),
+  ],
+  [
+    "py_join_log",
+    PY["chapter-10.2:log"],
+    PY["chapter-10.2:log"].replace("    lines = []", '    lines = ""').replace('        lines.append(f"[+{minutes}m] {event}\\n")', '        lines += f"[+{minutes}m] {event}\\n"').replace('    return "".join(lines)', "    return lines"),
+  ],
+  ["py_no_builtin_shadow", 'kind = "backup"\nprint("Hello World")', 'type = "backup"\nprint("Hello World")'],
+  ["py_required_keys", PY["chapter-11:location"], PY["chapter-11:location"].replace('type=d["type"], address=d["address"]', 'type=d.get("type"), address=d.get("address")')],
+  ["py_explicit_fields", PY["chapter-11:location"], PY["chapter-11:location"].replace('    d = json.loads(data)\n    return Location(type=d["type"], address=d["address"])', "    return Location(**json.loads(data))")],
+  [
+    "py_comprehension_build",
+    PY["chapter-11:manifest"],
+    PY["chapter-11:manifest"].replace(
+      '    locations = [Location(type=loc["type"], address=loc["address"]) for loc in c["locations"]]',
+      '    locations = []\n    for loc in c["locations"]:\n        locations.append(Location(type=loc["type"], address=loc["address"]))',
+    ),
+  ],
+  ["py_dataclass_types", PY["chapter-11:manifest"], PY["chapter-11:manifest"].replace("    locations: list[Location]", "    locations: list")],
+  [
+    "py_with_response",
+    PY["chapter-11:fetch"],
+    PY["chapter-11:fetch"].replace(
+      '    with relay.get(url) as resp:\n        if resp.status_code != 200:\n            raise ConnectionError(f"relay returned {resp.status_code}")\n        return parse_manifest(resp.text)',
+      '    resp = relay.get(url)\n    if resp.status_code != 200:\n        raise ConnectionError(f"relay returned {resp.status_code}")\n    return parse_manifest(resp.text)',
+    ),
+  ],
+  [
+    "py_status_first",
+    PY["chapter-11:fetch"],
+    PY["chapter-11:fetch"].replace(
+      '        if resp.status_code != 200:\n            raise ConnectionError(f"relay returned {resp.status_code}")\n        return parse_manifest(resp.text)',
+      '        body = resp.text\n        if resp.status_code != 200:\n            raise ConnectionError(f"relay returned {resp.status_code}")\n        return parse_manifest(body)',
+    ),
+  ],
+  ["py_raise_dont_print", PY["chapter-11:validate"], PY["chapter-11:validate"].replace("        raise ValueError(f'address", "        print(f'address")],
+  [
+    "py_any_not_flag",
+    PY["chapter-11:validate"],
+    PY["chapter-11:validate"].replace(
+      "    if not any(district in loc.address for district in safe_districts):\n",
+      "    found = False\n    for district in safe_districts:\n        if district in loc.address:\n            found = True\n    if not found:\n",
+    ),
+  ],
 ];
 
 describe("python zen rules", () => {
@@ -249,6 +352,24 @@ describe("python zen · act iii relevance", () => {
   });
 });
 
+describe("python zen · act iv relevance", () => {
+  it("skips the class and async rules until their code exists", () => {
+    for (const id of ["py_lock_spans_await", "py_state_in_init", "py_sorted_copy", "py_atomic_statement", "py_strptime_not_slicing", "py_with_response", "py_raise_dont_print"]) {
+      expect(irrelevant(id, 'print("Hello World")'), id).toBe(true);
+    }
+  });
+  it("only checks the lock's edges once record takes it", () => {
+    expect(irrelevant("py_lock_spans_await", "class SensorLog:\n    async def record(self, entry):\n        self.entries.append(entry)")).toBe(true);
+  });
+  it("counts a comprehension's unused variable", () => {
+    expect(misses("py_underscore_unused", PY["chapter-10:pulse"].replace("sensor() for _ in range(sensors)", "sensor() for i in range(sensors)"))).toBe(true);
+  });
+  it("accepts try/finally close in place of with", () => {
+    const code = "def fetch_manifest(url):\n    resp = relay.get(url)\n    try:\n        return parse_manifest(resp.text)\n    finally:\n        resp.close()";
+    expect(follows("py_with_response", code)).toBe(true);
+  });
+});
+
 describe("python zen · reference solutions", () => {
   // Rules each reference solution plainly follows must jolt, not suggest.
   const FOLLOWED: Record<string, string[]> = {
@@ -279,6 +400,20 @@ describe("python zen · reference solutions", () => {
     "chapter-09:hail": ["py_hail_plain_def", "py_ms_to_seconds"],
     "chapter-09:first": ["py_cancel_losers", "py_unpack_wait"],
     "chapter-09:timeout": ["py_sweep_plain_def", "py_timeout_from_param", "py_empty_falsy"],
+    "chapter-10:scaffold": ["py_no_backslash"],
+    "chapter-10:lock": ["py_lock_spans_await", "py_state_in_init"],
+    "chapter-10:sweep": ["py_sweep_gather", "py_format_spec_pad"],
+    "chapter-10:snapshot": ["py_sorted_copy", "py_reads_dont_mutate"],
+    "chapter-10:pulse": ["py_atomic_statement", "py_underscore_unused"],
+    "chapter-10.2:scaffold": ["py_no_star_import"],
+    "chapter-10.2:parse": ["py_strptime_not_slicing", "py_let_it_raise"],
+    "chapter-10.2:deadline": ["py_timedelta_math", "py_divmod"],
+    "chapter-10.2:log": ["py_zip_log", "py_join_log"],
+    "chapter-11:scaffold": ["py_no_builtin_shadow"],
+    "chapter-11:location": ["py_required_keys", "py_explicit_fields"],
+    "chapter-11:manifest": ["py_comprehension_build", "py_dataclass_types"],
+    "chapter-11:fetch": ["py_with_response", "py_status_first"],
+    "chapter-11:validate": ["py_raise_dont_print", "py_any_not_flag"],
   };
   for (const [stepId, ids] of Object.entries(FOLLOWED)) {
     it(`${stepId} earns its jolts`, () => {

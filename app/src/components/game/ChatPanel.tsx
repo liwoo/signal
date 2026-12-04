@@ -10,7 +10,7 @@ export interface ChatMsg {
   id: string;
   from: string;
   text: string;
-  type: "maya" | "you" | "sys" | "win" | "err" | "dim" | "zen" | "kira" | "reeves" | "ghost";
+  type: "maya" | "you" | "sys" | "win" | "err" | "dim" | "zen" | "kira" | "reeves" | "ghost" | "vasik";
   animated: boolean;
 }
 
@@ -47,9 +47,10 @@ const MSG_COLORS: Record<string, string> = {
   kira: "var(--color-kira)",
   reeves: "var(--color-paper)",
   ghost: "var(--color-danger)",
+  vasik: "var(--color-alert)",
 };
 
-const MAYA_TYPES = new Set(["maya", "win", "zen", "kira", "reeves", "ghost"]);
+const MAYA_TYPES = new Set(["maya", "win", "zen", "kira", "reeves", "ghost", "vasik"]);
 
 /** Fold runs of identical system lines ("energy drain" ×3) into one chip. */
 function collapseSystemNoise(messages: ChatMsg[]): Array<{ msg: ChatMsg; repeats: number }> {

@@ -2,6 +2,7 @@ import { describe, test, expect } from "vitest";
 import { analyzeImports, analyzeZen, buildZenMessage, calculateMissedXP, evaluateZenRules, ZEN_RULES } from "./zen";
 import { ZEN_EXAMPLES } from "@/data/zen-examples";
 import { GO_ACT3_SOLUTIONS, GO_ACT3_WRONG } from "@/lib/lang/act3.go.fixtures";
+import { GO_ACT4_SOLUTIONS, GO_ACT4_WRONG } from "@/lib/lang/act4.go.fixtures";
 
 // ── Registry Tests ──
 
@@ -2442,6 +2443,306 @@ func safeScan(archive map[string][]string, root string) (int, []string) {
       expect(misses(id, sleepy, "default_only_in_sweep")).toBe(true);
       expect(misses(id, impatient, "default_only_in_sweep")).toBe(true);
       expect(follows(id, S[id], "default_only_in_sweep")).toBe(true);
+    });
+  });
+});
+
+describe("Act IV — zen detection", () => {
+  const S = GO_ACT4_SOLUTIONS;
+  const W = GO_ACT4_WRONG;
+  const outcome = (stepId: string, code: string, ruleId: string) =>
+    evaluateZenRules(stepId, code).find((o) => o.rule.id === ruleId)!;
+  const follows = (stepId: string, code: string, ruleId: string) => {
+    const o = outcome(stepId, code, ruleId);
+    return o.relevant && o.passed;
+  };
+  const misses = (stepId: string, code: string, ruleId: string) => {
+    const o = outcome(stepId, code, ruleId);
+    return o.relevant && !o.passed;
+  };
+  const swap = (code: string, from: string, to: string) => {
+    expect(code.includes(from), `fixture contains ${JSON.stringify(from)}`).toBe(true);
+    return code.replace(from, to);
+  };
+
+  test("every Act IV step has rules, and each non-scaffold rule has a guard and a before/after example", () => {
+    for (const id of Object.keys(S)) {
+      expect(ZEN_RULES[id]?.length ?? 0, id).toBeGreaterThan(0);
+      if (id.endsWith(":scaffold")) continue;
+      for (const rule of ZEN_RULES[id]) {
+        expect(ZEN_EXAMPLES[rule.id], `example for ${rule.id}`).toBeDefined();
+        expect(rule.isRelevant, `${rule.id} needs an isRelevant guard`).toBeDefined();
+      }
+    }
+  });
+
+  test("rule ids are unique across every step's distinct rules", () => {
+    const byId = new Map<string, unknown>();
+    for (const rules of Object.values(ZEN_RULES)) {
+      for (const r of rules) {
+        if (byId.has(r.id)) expect(byId.get(r.id), `${r.id} reused for a different rule`).toBe(r);
+        byId.set(r.id, r);
+      }
+    }
+  });
+
+  test("the reference solutions follow every rule of their step", () => {
+    for (const [id, code] of Object.entries(S)) {
+      for (const o of evaluateZenRules(id, code)) {
+        expect(o.relevant && o.passed, `${id}/${o.rule.id}`).toBe(true);
+      }
+    }
+  });
+
+  test("max possible XP per Act IV step", () => {
+    const maxXP: Record<string, number> = {
+      "chapter-10:lock": 25,
+      "chapter-10:sweep": 30,
+      "chapter-10:snapshot": 25,
+      "chapter-10:pulse": 20,
+      "chapter-10.2:parse": 20,
+      "chapter-10.2:deadline": 25,
+      "chapter-10.2:log": 15,
+      "chapter-11:location": 25,
+      "chapter-11:manifest": 15,
+      "chapter-11:fetch": 30,
+      "chapter-11:validate": 25,
+    };
+    for (const [stepId, expected] of Object.entries(maxXP)) {
+      expect(ZEN_RULES[stepId].reduce((sum, r) => sum + r.bonusXP, 0), stepId).toBe(expected);
+    }
+  });
+
+  describe("chapter-10:lock", () => {
+    const id = "chapter-10:lock";
+    test("defer_unlock fires when Unlock comes at the end", () => {
+      const bad = swap(S[id], "s.mu.Lock()\n\tdefer s.mu.Unlock()\n\ts.entries = append(s.entries, entry)", "s.mu.Lock()\n\ts.entries = append(s.entries, entry)\n\ts.mu.Unlock()");
+      expect(misses(id, bad, "defer_unlock")).toBe(true);
+      expect(follows(id, S[id], "defer_unlock")).toBe(true);
+    });
+    test("defer_unlock accepts the one-line form", () => {
+      const code = "func (s *SensorLog) Count() int {\n\ts.mu.Lock(); defer s.mu.Unlock()\n\treturn len(s.entries)\n}";
+      expect(follows(id, code, "defer_unlock")).toBe(true);
+    });
+    test("defer_unlock is irrelevant before any lock exists", () => {
+      expect(outcome(id, "type SensorLog struct {\n\tentries []string\n}", "defer_unlock").relevant).toBe(false);
+    });
+    test("pointer_receiver_mutex fires on value receivers", () => {
+      expect(misses(id, W[id], "pointer_receiver_mutex")).toBe(true);
+      expect(follows(id, S[id], "pointer_receiver_mutex")).toBe(true);
+    });
+    test("mutex_above_fields fires when the lock sits below the data", () => {
+      const bad = swap(S[id], "mu      sync.Mutex\n\tentries []string", "entries []string\n\tmu      sync.Mutex");
+      expect(misses(id, bad, "mutex_above_fields")).toBe(true);
+      expect(follows(id, S[id], "mutex_above_fields")).toBe(true);
+    });
+  });
+
+  describe("chapter-10:sweep", () => {
+    const id = "chapter-10:sweep";
+    test("locked_methods_only fires when sweep appends to entries itself", () => {
+      const bad = swap(S[id], `log.Record(fmt.Sprintf("sensor %02d: clear", id))`, `log.entries = append(log.entries, fmt.Sprintf("sensor %02d: clear", id))`);
+      expect(misses(id, bad, "locked_methods_only")).toBe(true);
+      expect(follows(id, S[id], "locked_methods_only")).toBe(true);
+    });
+    test("the WaitGroup rules carry over from chapter 8", () => {
+      const bad = swap(S[id], "wg.Add(1)\n\t\tgo func(id int) {", "go func(id int) {\n\t\t\twg.Add(1)");
+      expect(misses(id, bad, "wg_add_before_go")).toBe(true);
+      expect(follows(id, S[id], "defer_wg_done")).toBe(true);
+    });
+  });
+
+  describe("chapter-10:snapshot", () => {
+    const id = "chapter-10:snapshot";
+    test("copy_under_lock fires on handing out the live slice", () => {
+      expect(misses(id, W[id], "copy_under_lock")).toBe(true);
+      expect(follows(id, S[id], "copy_under_lock")).toBe(true);
+    });
+    test("copy_under_lock fires when the copy is made before taking the lock", () => {
+      const bad = swap(
+        S[id],
+        "s.mu.Lock()\n\tdefer s.mu.Unlock()\n\tout := make([]string, len(s.entries))\n\tcopy(out, s.entries)",
+        "out := make([]string, len(s.entries))\n\tcopy(out, s.entries)\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()",
+      );
+      expect(misses(id, bad, "copy_under_lock")).toBe(true);
+    });
+    test("sort_the_copy fires when the live log is sorted", () => {
+      expect(misses(id, W[id], "sort_the_copy")).toBe(true);
+      expect(follows(id, S[id], "sort_the_copy")).toBe(true);
+    });
+  });
+
+  describe("chapter-10:pulse", () => {
+    const id = "chapter-10:pulse";
+    test("atomic_counter fires on a plain increment or a mutex", () => {
+      expect(misses(id, W[id], "atomic_counter")).toBe(true);
+      expect(follows(id, S[id], "atomic_counter")).toBe(true);
+    });
+    test("atomic_load_pair fires on a plain read of the counter", () => {
+      const bad = swap(S[id], `fmt.Println("readings:", atomic.LoadInt64(&total))`, `fmt.Println("readings:", total)`);
+      expect(misses(id, bad, "atomic_load_pair")).toBe(true);
+      expect(follows(id, S[id], "atomic_load_pair")).toBe(true);
+    });
+    test("atomic_load_pair fires on a deref inside pulse", () => {
+      const bad = swap(S[id], "\twg.Wait()\n}\n\nfunc main", "\twg.Wait()\n\tfmt.Println(*total)\n}\n\nfunc main");
+      expect(misses(id, bad, "atomic_load_pair")).toBe(true);
+    });
+  });
+
+  describe("chapter-10.2:parse", () => {
+    const id = "chapter-10.2:parse";
+    test("layout_constant fires on an inline layout literal", () => {
+      const bad = swap(swap(S[id], `const ghostLayout = "2006-01-02 15:04:05"\n\n`, ""), "time.Parse(ghostLayout, s)", `time.Parse("2006-01-02 15:04:05", s)`);
+      expect(misses(id, bad, "layout_constant")).toBe(true);
+      expect(follows(id, S[id], "layout_constant")).toBe(true);
+    });
+    test("layout_constant accepts the time package's own constant", () => {
+      expect(follows(id, "func parseGhostTime(s string) (time.Time, error) {\n\treturn time.Parse(time.DateTime, s)\n}", "layout_constant")).toBe(true);
+    });
+    test("return_parse_error fires when the error is dropped", () => {
+      const bad = swap(S[id], "t, err := time.Parse(ghostLayout, s)\n\tif err != nil {\n\t\treturn time.Time{}, err\n\t}", "t, _ := time.Parse(ghostLayout, s)");
+      expect(misses(id, bad, "return_parse_error")).toBe(true);
+      expect(follows(id, S[id], "return_parse_error")).toBe(true);
+    });
+  });
+
+  describe("chapter-10.2:deadline", () => {
+    const id = "chapter-10.2:deadline";
+    test("duration_hours fires on hand-counted seconds", () => {
+      const bad = swap(S[id], "breach.Add(time.Duration(hours) * time.Hour)", "breach.Add(time.Duration(hours*3600) * time.Second)");
+      expect(misses(id, bad, "duration_hours")).toBe(true);
+      expect(follows(id, S[id], "duration_hours")).toBe(true);
+    });
+    test("duration_math fires on unix arithmetic", () => {
+      const bad = swap(S[id], "remaining := dead.Sub(now)", "remaining := time.Duration(dead.Unix()-now.Unix()) * time.Second");
+      expect(misses(id, bad, "duration_math")).toBe(true);
+      expect(follows(id, S[id], "duration_math")).toBe(true);
+    });
+    test("expired_guard_first fires when EXPIRED is the else branch", () => {
+      const bad = swap(
+        S[id],
+        `if remaining <= 0 {\n\t\treturn "EXPIRED"\n\t}\n\th := int(remaining.Hours())\n\tm := int(remaining.Minutes()) % 60\n\treturn fmt.Sprintf("%dh%02dm remaining", h, m)`,
+        `h := int(remaining.Hours())\n\tm := int(remaining.Minutes()) % 60\n\tif remaining > 0 {\n\t\treturn fmt.Sprintf("%dh%02dm remaining", h, m)\n\t}\n\treturn "EXPIRED"`,
+      );
+      expect(misses(id, bad, "expired_guard_first")).toBe(true);
+      expect(follows(id, S[id], "expired_guard_first")).toBe(true);
+    });
+  });
+
+  describe("chapter-10.2:log", () => {
+    const id = "chapter-10.2:log";
+    test("parse_baseline_once fires when the baseline is re-parsed every time round", () => {
+      const bad = swap(
+        swap(S[id], "\tfirst, _ := parseGhostTime(times[0])\n\tresult", "\tresult"),
+        "\t\tt, _ := parseGhostTime(times[i])",
+        "\t\tfirst, _ := parseGhostTime(times[0])\n\t\tt, _ := parseGhostTime(times[i])",
+      );
+      expect(misses(id, bad, "parse_baseline_once")).toBe(true);
+      expect(follows(id, S[id], "parse_baseline_once")).toBe(true);
+    });
+    test("empty_log_guard fires when the work is wrapped in a length check", () => {
+      const bad = `func formatLog(events []string, times []string) string {
+	result := ""
+	if len(events) > 0 {
+		first, _ := parseGhostTime(times[0])
+		for i, event := range events {
+			t, _ := parseGhostTime(times[i])
+			result += fmt.Sprintf("[+%dm] %s\\n", int(t.Sub(first).Minutes()), event)
+		}
+	}
+	return result
+}`;
+      expect(misses(id, bad, "empty_log_guard")).toBe(true);
+      expect(follows(id, S[id], "empty_log_guard")).toBe(true);
+    });
+  });
+
+  describe("chapter-11:location", () => {
+    const id = "chapter-11:location";
+    test("json_tags_on_fields fires on an untagged or unexported field", () => {
+      expect(misses(id, swap(S[id], 'Type    string `json:"type"`', "Type    string"), "json_tags_on_fields")).toBe(true);
+      expect(misses(id, swap(S[id], 'Type    string `json:"type"`', 'kind    string `json:"type"`'), "json_tags_on_fields")).toBe(true);
+      expect(follows(id, S[id], "json_tags_on_fields")).toBe(true);
+    });
+    test("unmarshal_pointer fires without the &", () => {
+      expect(misses(id, W[id], "unmarshal_pointer")).toBe(true);
+      expect(follows(id, S[id], "unmarshal_pointer")).toBe(true);
+    });
+    test("zero_value_on_error fires on returning the half-filled struct", () => {
+      expect(misses(id, swap(S[id], "return Location{}, err", "return loc, err"), "zero_value_on_error")).toBe(true);
+      expect(follows(id, S[id], "zero_value_on_error")).toBe(true);
+    });
+  });
+
+  describe("chapter-11:manifest", () => {
+    const id = "chapter-11:manifest";
+    test("named_nested_structs fires on an anonymous inline Contact", () => {
+      const code = `type Manifest struct {
+	Contact struct {
+		Name      string     \`json:"name"\`
+		Locations []Location \`json:"locations"\`
+	} \`json:"contact"\`
+	Verified bool \`json:"verified"\`
+}`;
+      expect(misses(id, code, "named_nested_structs")).toBe(true);
+      expect(follows(id, S[id], "named_nested_structs")).toBe(true);
+    });
+    test("one_unmarshal fires on a second decode in a loop", () => {
+      const bad = swap(S[id], "\treturn m, nil\n}", "\tfor i := range m.Contact.Locations {\n\t\t_ = json.Unmarshal(data, &m.Contact.Locations[i])\n\t}\n\treturn m, nil\n}");
+      expect(misses(id, bad, "one_unmarshal")).toBe(true);
+      expect(follows(id, S[id], "one_unmarshal")).toBe(true);
+    });
+  });
+
+  describe("chapter-11:fetch", () => {
+    const id = "chapter-11:fetch";
+    test("defer_close_after_check fires when Close is deferred before the check", () => {
+      const bad = swap(S[id], "resp, err := http.Get(url)\n\tif err != nil {\n\t\treturn Manifest{}, err\n\t}\n\tdefer resp.Body.Close()", "resp, err := http.Get(url)\n\tdefer resp.Body.Close()\n\tif err != nil {\n\t\treturn Manifest{}, err\n\t}");
+      expect(misses(id, bad, "defer_close_after_check")).toBe(true);
+      expect(follows(id, S[id], "defer_close_after_check")).toBe(true);
+    });
+    test("defer_close_after_check fires when Close is never deferred", () => {
+      const bad = swap(S[id], "\tdefer resp.Body.Close()\n", "").replace("body, err := io.ReadAll(resp.Body)", "body, err := io.ReadAll(resp.Body)\n\tresp.Body.Close()");
+      expect(misses(id, bad, "defer_close_after_check")).toBe(true);
+    });
+    test("status_constant fires when the status is ignored or compared to a bare 200", () => {
+      expect(misses(id, W[id], "status_constant")).toBe(true);
+      expect(misses(id, swap(S[id], "resp.StatusCode != http.StatusOK", "resp.StatusCode != 200"), "status_constant")).toBe(true);
+      expect(follows(id, S[id], "status_constant")).toBe(true);
+    });
+    test("reuse_parse_manifest fires when fetch decodes on its own", () => {
+      const bad = swap(S[id], "\treturn parseManifest(body)", "\tvar m Manifest\n\terr = json.Unmarshal(body, &m)\n\treturn m, err");
+      expect(misses(id, bad, "reuse_parse_manifest")).toBe(true);
+      expect(follows(id, S[id], "reuse_parse_manifest")).toBe(true);
+    });
+  });
+
+  describe("chapter-11:validate", () => {
+    const id = "chapter-11:validate";
+    test("quote_in_errors fires on %s", () => {
+      expect(misses(id, W[id], "quote_in_errors")).toBe(true);
+      expect(follows(id, S[id], "quote_in_errors")).toBe(true);
+    });
+    test("return_error_not_print fires when validate prints its verdict", () => {
+      const bad = swap(S[id], "\t\t\treturn nil\n", '\t\t\tfmt.Println("CLEAR")\n\t\t\treturn nil\n');
+      expect(misses(id, bad, "return_error_not_print")).toBe(true);
+      expect(follows(id, S[id], "return_error_not_print")).toBe(true);
+    });
+    test("first_match_returns fires on a found flag", () => {
+      const bad = `func validateLocation(loc Location, safeDistricts []string) error {
+	found := false
+	for _, d := range safeDistricts {
+		if strings.Contains(loc.Address, d) {
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("address %q is outside safe districts - possible tamper", loc.Address)
+	}
+	return nil
+}`;
+      expect(misses(id, bad, "first_match_returns")).toBe(true);
+      expect(follows(id, S[id], "first_match_returns")).toBe(true);
     });
   });
 });
