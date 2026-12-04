@@ -175,6 +175,8 @@ export interface Challenge {
   timer: LevelTimerConfig;
   isBoss: boolean;
   parTimeSeconds: number;
+  /** Act IV+: timing per story branch ("a" trusted Kira, "b" rejected). */
+  branches?: Partial<Record<"a" | "b", BranchTuning>>;
 }
 
 export interface ChallengeHint {
@@ -191,8 +193,24 @@ export interface TimedEvent {
    * Who says a story beat. Default MAYA (lowercase voice). Act III brings in
    * other voices on the channel — KIRA, REEVES, GHOST — each in its own colour.
    */
-  speaker?: "MAYA" | "KIRA" | "REEVES" | "GHOST";
+  speaker?: "MAYA" | "KIRA" | "REEVES" | "GHOST" | "VASIK";
   effect?: JeopardyEvent;
+  /**
+   * Act IV: only fires on this story branch (Kira's verdict — "a" trusted,
+   * "b" rejected). Unset fires on both. Resolved by `applyStoryBranch`.
+   */
+  branch?: "a" | "b";
+}
+
+/**
+ * How a chapter changes on a story branch (Act IV onward, keyed by Kira's
+ * verdict). Timing only — the code the player writes is the same on both paths.
+ */
+export interface BranchTuning {
+  /** Level timer on this branch. */
+  timeLimitSeconds?: number;
+  /** Added to every rush window's duration (negative = tighter). */
+  rushDeltaSeconds?: number;
 }
 
 export interface RushConfig {

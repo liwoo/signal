@@ -540,6 +540,16 @@ export function buildWorld(grid: Grid, theme: LevelTheme, extraLights: LevelLigh
         objects.push({ id: t.id!, kind: t.kind, mesh: holder as unknown as THREE.Mesh, glow: glowMat, light: warm, seed: t.x + t.y });
         break;
       }
+      case "sensor": {
+        // A live pressure plate set into the floor: dark steel frame, a red
+        // sensing pad that pulses with the grid (Ch 10's sensor corridor).
+        group.add(box(0.8, 0.03, 0.8, metal, cx, 0.075, cz));
+        const padMat = track(emissiveMat(C.dangerMid, 1.4));
+        const pad = box(0.56, 0.02, 0.56, padMat, cx, 0.095, cz);
+        group.add(pad);
+        objects.push({ id: `sensor-${t.x}-${t.y}`, kind: t.kind, mesh: pad, glow: padMat, light: null, seed: t.x * 7 + t.y * 3 });
+        break;
+      }
       case "light": {
         const fixtureMat = track(emissiveMat(colors.key, 1.6));
         fixtureMat.transparent = true;

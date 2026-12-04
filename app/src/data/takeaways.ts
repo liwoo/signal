@@ -237,6 +237,81 @@ export const TAKEAWAYS: Record<string, ChapterTakeaway> = {
       ],
     },
   },
+  "chapter-10": {
+    headline: "You let ten writers share one log — and lost nothing.",
+    pattern: "LOCK → CHANGE → UNLOCK · COPY OUT · ATOMIC FOR ONE NUMBER",
+    snippet: {
+      go: { start: /^\s*func\s*\(\s*\w+\s+\*SensorLog\s*\)\s*Record\b/ },
+      python: { start: /^\s*async\s+def\s+record\b/ },
+      javascript: { start: /^\s*(async\s+)?record\s*\(/ },
+      rust: { start: /^\s*(pub\s+)?fn\s+record\b/ },
+    },
+    fallback: {
+      go: "func (s *SensorLog) Record(entry string) {\n    s.mu.Lock()\n    defer s.mu.Unlock()\n    s.entries = append(s.entries, entry)\n}",
+      python: "async def record(self, entry):\n    async with self.lock:\n        page = self.entries\n        await asyncio.sleep(0)\n        self.entries = page + [entry]",
+      javascript: "record(entry) {\n  const write = this.queue.then(async () => {\n    const page = this.entries;\n    await wire();\n    this.entries = [...page, entry];\n  });\n  this.queue = write;\n  return write;\n}",
+      rust: "fn record(&self, entry: String) {\n    self.entries.lock().unwrap().push(entry);\n}",
+    },
+    why: "when many hands write to one place, one at a time is the only way every write survives — and anyone reading gets a copy, never the live thing.",
+    useIt: "a web server counting visits, a chat app appending messages from many users, a cache shared by background jobs.",
+    transfer: {
+      question: "the log only ever holds one number — a running total. lock or atomic?",
+      options: [
+        { label: "atomic — one number, one indivisible step", correct: true, reply: "right. a lock would work too, but a single counter is exactly what atomics are for." },
+        { label: "a lock — shared data always needs one", correct: false, reply: "it would be correct, just heavier. one number can be updated in one indivisible step — that's an atomic." },
+      ],
+    },
+  },
+  "chapter-10.2": {
+    headline: "You stopped trusting GHOST's clock and did the time math yourself.",
+    pattern: "PARSE → SUBTRACT → CHECK THE SIGN → FORMAT",
+    snippet: {
+      go: { start: /^\s*func\s+timeRemaining\b/ },
+      python: { start: /^\s*def\s+time_remaining\b/ },
+      javascript: { start: /^\s*(function\s+timeRemaining\b|(const|let|var)\s+timeRemaining\b)/ },
+      rust: { start: /^\s*(pub\s+)?fn\s+time_remaining\b/ },
+    },
+    fallback: {
+      go: 'func timeRemaining(now, dead time.Time) string {\n    remaining := dead.Sub(now)\n    if remaining <= 0 {\n        return "EXPIRED"\n    }\n    hours := int(remaining.Hours())\n    minutes := int(remaining.Minutes()) % 60\n    return fmt.Sprintf("%dh%02dm remaining", hours, minutes)\n}',
+      python: 'def time_remaining(now, dead):\n    remaining = dead - now\n    if remaining <= timedelta(0):\n        return "EXPIRED"\n    minutes = int(remaining.total_seconds() // 60)\n    return f"{minutes // 60}h{minutes % 60:02d}m remaining"',
+      javascript: 'function timeRemaining(now, dead) {\n  const ms = dead - now;\n  if (ms <= 0) return "EXPIRED";\n  const minutes = Math.floor(ms / 60000);\n  return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m remaining`;\n}',
+      rust: 'fn time_remaining(now: &GhostTime, dead: &GhostTime) -> String {\n    match dead.since_midnight.checked_sub(now.since_midnight) {\n        Some(left) if !left.is_zero() => {\n            let minutes = left.as_secs() / 60;\n            format!("{}h{:02}m remaining", minutes / 60, minutes % 60)\n        }\n        _ => "EXPIRED".to_string(),\n    }\n}',
+    },
+    why: "a time is a point and the gap between two points is a duration — subtract them yourself and check the sign before you believe any display.",
+    useIt: "a countdown on a sale page, \"posted 3 hours ago\" on a feed, a token that expires, a log viewer that shows time since the first event.",
+    transfer: {
+      question: "the deadline moves to 4:00 PM and it's 2:28 PM. what does timeRemaining say?",
+      options: [
+        { label: "1h32m remaining", correct: true, reply: "right. same subtraction, new deadline — 92 minutes is 1 hour and 32." },
+        { label: "92m remaining", correct: false, reply: "that's the total minutes. the hours come out first, then the 32 left over." },
+      ],
+    },
+  },
+  "chapter-11": {
+    headline: "You fetched data from a hostile network — and refused to believe it until it checked out.",
+    pattern: "FETCH → CHECK THE STATUS → DECODE → VALIDATE",
+    snippet: {
+      go: { start: /^\s*func\s+fetchManifest\b/ },
+      python: { start: /^\s*def\s+fetch_manifest\b/ },
+      javascript: { start: /^\s*(async\s+function\s+fetchManifest\b|function\s+fetchManifest\b|(const|let|var)\s+fetchManifest\b)/ },
+      rust: { start: /^\s*(pub\s+)?fn\s+fetch_manifest\b/ },
+    },
+    fallback: {
+      go: 'func fetchManifest(url string) (Manifest, error) {\n    resp, err := http.Get(url)\n    if err != nil {\n        return Manifest{}, err\n    }\n    defer resp.Body.Close()\n    if resp.StatusCode != http.StatusOK {\n        return Manifest{}, fmt.Errorf("relay returned %d", resp.StatusCode)\n    }\n    body, err := io.ReadAll(resp.Body)\n    if err != nil {\n        return Manifest{}, err\n    }\n    return parseManifest(body)\n}',
+      python: 'def fetch_manifest(url):\n    with relay.get(url) as resp:\n        if resp.status_code != 200:\n            raise ConnectionError(f"relay returned {resp.status_code}")\n        return parse_manifest(resp.text)',
+      javascript: 'async function fetchManifest(url) {\n  const res = await fetch(url);\n  if (!res.ok) throw new Error(`relay returned ${res.status}`);\n  return parseManifest(await res.text());\n}',
+      rust: 'fn fetch_manifest(url: &str) -> Result<Manifest, String> {\n    let resp = relay::get(url)?;\n    if resp.status() != 200 {\n        return Err(format!("relay returned {}", resp.status()));\n    }\n    parse_manifest(&resp.text())\n}',
+    },
+    why: "a server that answers isn't a server that succeeded — check the status, decode into a shape you defined, and validate anything that crossed someone else's wire.",
+    useIt: "any app that calls an API: weather, payments, a login service — and every time it shows you data it didn't create.",
+    transfer: {
+      question: "the relay answers 200 but the body is half a JSON object. where does it fail?",
+      options: [
+        { label: "at the decode — the status was fine, the data wasn't", correct: true, reply: "right. each check guards a different failure: the status says the server answered, the decode says the data is whole." },
+        { label: "at the status check", correct: false, reply: "the status was 200 — the server did answer. it's the decode that refuses the broken body." },
+      ],
+    },
+  },
 };
 
 export function takeawayFor(chapterId: string): ChapterTakeaway | undefined {

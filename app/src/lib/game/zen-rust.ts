@@ -1,5 +1,5 @@
 // ── Rust Zen ──
-// Heuristic idiom coaching for the Rust realization (Acts I–III). Same shape as
+// Heuristic idiom coaching for the Rust realization (Acts I–IV). Same shape as
 // Go's rules in ./zen.ts: `check` passing earns the bonus and Maya's memory
 // jolt, failing earns a gentle suggestion. Grounded in what rustfmt and clippy
 // would say about a beginner's first programs. Pure functions only.
@@ -941,6 +941,353 @@ const sweepNoWait: ZenRule = {
   suggestion: "a sweep shouldn't wait at all — not even a short `recv_timeout`. `ch.try_recv()` answers right now: `Ok(msg)` if one's there, `Err(_)` if not.",
 };
 
+/** Body of `fn name` with comments removed but strings kept (same offsets as `fnBody`). */
+function rawFnBody(code: string, name: string): string | null {
+  const m = maskRs(code);
+  const head = new RegExp(`\\bfn\\s+${name}\\b`).exec(m);
+  if (!head) return null;
+  const open = m.indexOf("{", head.index);
+  if (open === -1) return null;
+  return noComments(code).slice(open + 1, closeOf(m, open));
+}
+
+/** Comments removed, strings kept. */
+function noComments(code: string): string {
+  let out = "";
+  let prev = 0;
+  for (const t of tokenize(code)) {
+    if (t.type !== "comment") continue;
+    out += code.slice(prev, t.start) + t.value.replace(/[^\n]/g, " ");
+    prev = t.end;
+  }
+  return out + code.slice(prev);
+}
+
+// ══════════════════════════════════════════════════════
+//  Act IV
+// ══════════════════════════════════════════════════════
+
+/** Masked code minus `fn main` — what a harness keeps of the player's file. */
+const outsideMain = (code: string) => withoutFn(code, "main");
+
+const UNWRAP_OR_PANIC = /\.\s*(unwrap|expect)\s*\(|\bpanic!/;
+
+// ── chapter-10:scaffold ──
+
+const oneStatementPerLine: ZenRule = {
+  id: "rs_one_statement_per_line",
+  principle: "one statement, one line",
+  isRelevant: (code) => maskRs(code).includes(";"),
+  check: (code) => !maskRs(code).split("\n").some((line) => (line.match(/;/g) ?? []).length > 1),
+  bonusXP: 3,
+  jolt: "one statement to a line — the way rustfmt lays every file out. you can read the program top to bottom and never miss a step hiding at the end of another.",
+  suggestion: "two statements share a line. rustfmt gives each its own: break after the `;`.",
+};
+
+// ── chapter-10:lock ──
+
+const dataInsideMutex: ZenRule = {
+  id: "rs_data_inside_mutex",
+  principle: "the lock owns the data",
+  isRelevant: (code) => /\bMutex\s*</.test(maskRs(code)),
+  check: (code) => {
+    const m = maskRs(code);
+    return !/\bMutex\s*<\s*(\(\s*\)|bool)\s*>/.test(m) && !/\bMutex\s*::\s*new\s*\(\s*(\(\s*\)|true|false)\s*\)/.test(m);
+  },
+  bonusXP: 15,
+  jolt: "...`entries: Mutex<Vec<String>>`. the Vec lives inside the lock, so there's no way to touch it without locking first. other languages guard by promise. rust guards by type.",
+  suggestion: "a `Mutex<()>` beside the data guards nothing — rust can't tell what it's for. put the data inside: `entries: Mutex<Vec<String>>`.",
+};
+
+const sharedSelf: ZenRule = {
+  id: "rs_shared_self",
+  principle: "shared log, shared borrow",
+  isRelevant: (code) => fnBody(code, "record") !== null,
+  check: (code) => !/\bfn\s+record\s*\(\s*&\s*mut\s+self\b/.test(maskRs(code)),
+  bonusXP: 10,
+  jolt: "`record(&self, ...)` — a shared borrow, and the mutex inside does the changing. ten threads can all hold the log at once and still take turns writing.",
+  suggestion: "`record(&mut self, ...)` compiles today, but ten threads can't each hold a `&mut` to one log. take `&self` and let the mutex do the changing.",
+};
+
+// ── chapter-10:sweep ──
+
+const arcCloneExplicit: ZenRule = {
+  id: "rs_arc_clone_explicit",
+  principle: "`Arc::clone` says it's a handle",
+  isRelevant: (code) => /\bclone\s*\(/.test(fnBody(code, "sweep") ?? ""),
+  check: (code) => {
+    const body = fnBody(code, "sweep") ?? "";
+    return /\bArc::clone\s*\(/.test(body) && !/\w\s*\.\s*clone\s*\(\s*\)/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`Arc::clone(log)` — the rust book's own spelling. anyone reading sees a cheap new handle on the same log, not a deep copy of every entry.",
+  suggestion: "`log.clone()` works, but reads like copying the whole log. `Arc::clone(log)` says what happens: one more handle on the same one.",
+};
+
+const recordNotLock: ZenRule = {
+  id: "rs_record_not_lock",
+  principle: "one door, one guard",
+  isRelevant: (code) => fnBody(code, "sweep") !== null,
+  check: (code) => {
+    const body = fnBody(code, "sweep") ?? "";
+    return /\.record\s*\(/.test(body) && !/\.lock\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "sweep only calls `record` — it never touches the lock itself. the locking lives in one method, so there's one place to get it right.",
+  suggestion: "sweep reaches into the lock itself. let `record` do it — then every write to the log goes through one door.",
+};
+
+// ── chapter-10:snapshot ──
+
+const shortLock: ZenRule = {
+  id: "rs_short_lock",
+  principle: "hold the lock for the copy, not the sort",
+  isRelevant: (code) => /\.lock\s*\(/.test(fnBody(code, "snapshot") ?? ""),
+  check: (code) => {
+    const body = fnBody(code, "snapshot") ?? "";
+    return !/\blet\s+(mut\s+)?\w+\s*=\s*self\s*\.\s*entries\s*\.\s*lock\s*\(\s*\)\s*\.\s*unwrap\s*\(\s*\)\s*;/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...`let mut out = self.entries.lock().unwrap().clone();`. the guard dies at the end of that line, so the lock is held for the copy and nothing else. the sort happens with the door already open for the next sensor.",
+  suggestion: "a named guard stays locked to the end of the function — through the sort and all. clone straight off the lock, `let mut out = self.entries.lock().unwrap().clone();`, and the lock opens before you sort.",
+};
+
+const snapshotOwned: ZenRule = {
+  id: "rs_snapshot_owned",
+  principle: "hand out a copy, not the lock",
+  isRelevant: (code) => fnBody(code, "snapshot") !== null,
+  check: (code) => {
+    const ret = maskRs(code).match(/\bfn\s+snapshot\s*\([^)]*\)\s*->\s*([^{]+)\{/)?.[1] ?? "";
+    return /\bVec\s*</.test(ret) && !/MutexGuard|^\s*&/.test(ret);
+  },
+  bonusXP: 10,
+  jolt: "`-> Vec<String>` — reeves gets a copy she owns. she can scribble on it all she likes and the sensors never notice.",
+  suggestion: "returning the `MutexGuard` hands out the live log, still locked — the next sensor waits forever, and any scribble lands in the real log. return an owned `Vec<String>`.",
+};
+
+// ── chapter-10:pulse ──
+
+const atomicCounter: ZenRule = {
+  id: "rs_atomic_counter",
+  principle: "one number, one atomic",
+  isRelevant: (code) => fnBody(code, "pulse") !== null,
+  check: (code) => !/\bMutex\b/.test(maskRs(code).match(/\bfn\s+pulse\s*\([^)]*\)/)?.[0] ?? "") && !/\bMutex\b/.test(fnBody(code, "pulse") ?? ""),
+  bonusXP: 15,
+  jolt: "an `AtomicU64` for one counter — no lock, nobody waits. the rule holds in every language: a lock for many moving parts, an atomic for a single number.",
+  suggestion: "a `Mutex<u64>` for one counter is correct but heavy — every pulse waits its turn. an `AtomicU64` with `fetch_add` counts without anyone waiting.",
+};
+
+const oneAtomicStep: ZenRule = {
+  id: "rs_one_atomic_step",
+  principle: "read and add as one step",
+  isRelevant: (code) => /\.(fetch_add|load|store)\s*\(/.test(fnBody(code, "pulse") ?? ""),
+  check: (code) => {
+    const body = fnBody(code, "pulse") ?? "";
+    return /\.fetch_add\s*\(/.test(body) && !/\.store\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`fetch_add(1, Ordering::SeqCst)` — read, add and write in one step no thread can split. SeqCst is the strict ordering; for a pure counter `Relaxed` is fine too, because joining the threads already shows the terminal every add.",
+  suggestion: "`load` then `store` is two steps — two threads read 41, both write 42, a pulse is gone. `fetch_add(1, Ordering::SeqCst)` is one.",
+};
+
+// ── chapter-10.2:scaffold ──
+
+const braceOwnLine: ZenRule = {
+  id: "rs_closing_brace_own_line",
+  principle: "a closing brace stands alone",
+  isRelevant: (code) => /\bfn\s+\w+/.test(maskRs(code)),
+  check: (code) => !/;[ \t]*\}/.test(maskRs(code)),
+  bonusXP: 3,
+  jolt: "every closing brace on its own line, lined up under what it closes. rustfmt does it, and your eye can match the pairs without counting.",
+  suggestion: "a `}` tucked after a statement hides where the block ends. give it its own line, under the line that opened it — rustfmt would.",
+};
+
+// ── chapter-10.2:parse ──
+
+const parseErrorsUp: ZenRule = {
+  id: "rs_parse_errors_up",
+  principle: "a bad stamp is an `Err`, not a crash",
+  isRelevant: (code) => fnBody(code, "parse_ghost_time") !== null,
+  check: (code) => {
+    const body = fnBody(code, "parse_ghost_time") ?? "";
+    return body.includes("?") && !UNWRAP_OR_PANIC.test(outsideMain(code));
+  },
+  bonusXP: 15,
+  jolt: "...`.map_err(|e| e.to_string())?`. a garbled stamp comes back as an `Err`, and the hub carries on. no unwrap on data ghost wrote.",
+  suggestion: "an `unwrap` on ghost's stamp means one bad stamp crashes the hub. turn each failure into an error and pass it up: `.map_err(|e| e.to_string())?`, `.ok_or(\"...\")?`.",
+};
+
+const splitOnce: ZenRule = {
+  id: "rs_split_once",
+  principle: "two halves, one call",
+  isRelevant: (code) => fnBody(code, "parse_ghost_time") !== null,
+  check: (code) => /\.split_once\s*\(/.test(fnBody(code, "parse_ghost_time") ?? ""),
+  bonusXP: 10,
+  jolt: "`s.split_once(' ')` — `Some((date, time))` or `None`. no collecting into a Vec just to pick out two pieces, no index that can fall off the end.",
+  suggestion: "splitting on the space into a Vec and indexing `[0]` and `[1]` can panic on a stamp with no space. `s.split_once(' ')` gives both halves or `None`.",
+};
+
+// ── chapter-10.2:deadline ──
+
+const checkedSub: ZenRule = {
+  id: "rs_checked_sub",
+  principle: "let the type say it's expired",
+  isRelevant: (code) => fnBody(code, "time_remaining") !== null,
+  check: (code) => /\.checked_sub\s*\(/.test(fnBody(code, "time_remaining") ?? ""),
+  bonusXP: 15,
+  jolt: "...`dead.clock.checked_sub(now.clock)`. a Duration can't go below zero, so the subtraction itself answers: `Some(left)`, or `None` — expired. one question, asked once.",
+  suggestion: "comparing first and then subtracting asks the same question twice. `dead.clock.checked_sub(now.clock)` gives `Some(left)` or `None` — `None` is EXPIRED.",
+};
+
+const padWithFormat: ZenRule = {
+  id: "rs_pad_with_format",
+  principle: "let `{:02}` pad",
+  isRelevant: (code) => fnBody(code, "time_remaining") !== null,
+  check: (code) => !/"0"|<\s*10\b/.test(rawFnBody(code, "time_remaining") ?? ""),
+  bonusXP: 5,
+  jolt: "`{:02}` — the format string pads the minutes. no `if m < 10` gluing a zero on by hand.",
+  suggestion: "no need to glue a `\"0\"` on when the minutes are small. `format!(\"{}h{:02}m remaining\", h, m)` pads for you.",
+};
+
+// ── chapter-10.2:log ──
+
+const reuseParser: ZenRule = {
+  id: "rs_reuse_parser",
+  principle: "one reader for every stamp",
+  isRelevant: (code) => fnBody(code, "format_log") !== null,
+  check: (code) => {
+    const body = fnBody(code, "format_log") ?? "";
+    return /\bparse_ghost_time\s*\(/.test(body) && !/\.split\s*\(|\.parse\s*::/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "format_log calls `parse_ghost_time` for every stamp. one function decides what a stamp means — fix it there and the log is fixed too.",
+  suggestion: "you already wrote the stamp reader. call `parse_ghost_time(stamp)` instead of splitting again — two readers will disagree one day.",
+};
+
+const isEmpty: ZenRule = {
+  id: "rs_is_empty",
+  principle: "ask `is_empty()`",
+  isRelevant: (code) => /\.is_empty\s*\(|\.len\s*\(\s*\)\s*(==|<|<=|>|!=)\s*[01]\b/.test(fnBody(code, "format_log") ?? ""),
+  check: (code) => !/\.len\s*\(\s*\)\s*(==|<|<=|>|!=)\s*[01]\b/.test(fnBody(code, "format_log") ?? ""),
+  bonusXP: 5,
+  jolt: "`events.is_empty()` — asks the question you mean. clippy has a lint for `len() == 0`; you never tripped it.",
+  suggestion: "`events.len() == 0` works, but clippy asks for `events.is_empty()` — it says what you mean.",
+};
+
+// ── chapter-11:scaffold ──
+
+const spaceIndent: ZenRule = {
+  id: "rs_spaces_not_tabs",
+  principle: "spaces, never tabs",
+  isRelevant: (code) => /^[ \t]+\S/m.test(code),
+  check: (code) => !/^ *\t/m.test(code),
+  bonusXP: 3,
+  jolt: "spaces for indentation, never tabs — what rustfmt writes. the code looks the same in every editor it's ever opened in.",
+  suggestion: "there's a tab in the indentation. rustfmt indents with four spaces, so the file looks the same everywhere.",
+};
+
+// ── chapter-11:location ──
+
+const noUnwrapNetwork: ZenRule = {
+  id: "rs_no_unwrap_network",
+  principle: "never unwrap the network",
+  isRelevant: (code) => /\bjson::from_str\s*\(/.test(outsideMain(code)),
+  check: (code) => !UNWRAP_OR_PANIC.test(outsideMain(code)) && outsideMain(code).includes("?"),
+  bonusXP: 15,
+  jolt: "no `unwrap` anywhere near the wire — a missing field is `ok_or(...)?`, a broken frame is the parser's `Err` passed straight up. hostile data gets an answer, not a crash.",
+  suggestion: "this data crossed a network vasik owns. an `unwrap` on it is a crash he can trigger. map each missing piece to an error and pass it up with `?`.",
+};
+
+const noRawIdent: ZenRule = {
+  id: "rs_no_raw_ident",
+  principle: "rename, don't escape",
+  isRelevant: (code) => /\bstruct\s+Location\b/.test(maskRs(code)),
+  check: (code) => !/\br#\w+/.test(maskRs(code)),
+  bonusXP: 5,
+  jolt: "`kind`, not `r#type`. a field name you can say out loud. the json key stays `type` — your mapping is where the two meet, like serde's `rename`.",
+  suggestion: "`r#type` works — it's an escaped keyword — but every use has to carry the `r#`. name the field `kind` and map the json's `type` into it.",
+};
+
+// ── chapter-11:manifest ──
+
+const oneLocationMapper: ZenRule = {
+  id: "rs_one_location_mapper",
+  principle: "one place decides what a location is",
+  isRelevant: (code) => fnBody(code, "parse_manifest") !== null,
+  check: (code) => (noComments(code).match(/\["address"\]/g) ?? []).length <= 1,
+  bonusXP: 15,
+  jolt: "...`location_from` maps a location once, and both parsers call it. when the safe house adds a field, you change one function.",
+  suggestion: "the location mapping is written twice. pull it into `fn location_from(v: &json::Value) -> Result<Location, String>` and call it from both parsers.",
+};
+
+const readTheFlag: ZenRule = {
+  id: "rs_read_the_flag",
+  principle: "read the flag, don't assume it",
+  isRelevant: (code) => fnBody(code, "parse_manifest") !== null,
+  check: (code) => {
+    const body = fnBody(code, "parse_manifest") ?? "";
+    return /\.as_bool\s*\(/.test(body) && !/\bverified\s*:\s*(true|false)\b/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`verified` comes off the wire with `.as_bool()`. a manifest that says false gets read as false.",
+  suggestion: "`verified: true` writes down what you hope. read it: `v[\"verified\"].as_bool().ok_or(\"missing verified\")?`.",
+};
+
+// ── chapter-11:fetch ──
+
+const statusBeforeBody: ZenRule = {
+  id: "rs_status_before_body",
+  principle: "an answer isn't a yes",
+  isRelevant: (code) => fnBody(code, "fetch_manifest") !== null,
+  check: (code) => {
+    const body = fnBody(code, "fetch_manifest") ?? "";
+    const status = body.search(/\.status\s*\(/);
+    const text = body.search(/\.text\s*\(/);
+    return status !== -1 && (text === -1 || status < text);
+  },
+  bonusXP: 15,
+  jolt: "...`resp.status()` before `resp.text()`. a 503 is a server answering no, and you heard it as no — not as a manifest that failed to parse.",
+  suggestion: "`relay::get` gives `Ok` for a 503 — the server answered. check `resp.status()` before you read the body, so a dead relay says dead, not \"bad json\".",
+};
+
+const getQuestion: ZenRule = {
+  id: "rs_get_question",
+  principle: "`?` on the request",
+  isRelevant: (code) => /\brelay::get\s*\(/.test(fnBody(code, "fetch_manifest") ?? ""),
+  check: (code) => {
+    const body = fnBody(code, "fetch_manifest") ?? "";
+    return /\brelay::get\s*\([^)]*\)\s*\?/.test(body) && !UNWRAP_OR_PANIC.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`relay::get(url)?` — no server at all, and the error goes straight back to whoever asked. one character, no match.",
+  suggestion: "no need to `match` the request or `unwrap` it. `let resp = relay::get(url)?;` hands a dead network back as an error.",
+};
+
+// ── chapter-11:validate ──
+
+const iterAny: ZenRule = {
+  id: "rs_iter_any",
+  principle: "`any` asks the question",
+  isRelevant: (code) => fnBody(code, "validate_location") !== null,
+  check: (code) => {
+    const body = fnBody(code, "validate_location") ?? "";
+    return /\.any\s*\(/.test(body) || (/\bfor\b/.test(body) && /\breturn\s+Ok\s*\(/.test(body) && !/\blet\s+mut\s+\w+\s*=\s*(false|true)\b/.test(body));
+  },
+  bonusXP: 10,
+  jolt: "`safe.iter().any(|d| loc.address.contains(d))` — reads like the rule itself: is the address in any safe district. no flag to set, no loop to break out of.",
+  suggestion: "a `let mut found = false` flag set in a loop is the long way round. `safe.iter().any(|d| loc.address.contains(d))` asks the same question in one line.",
+};
+
+const debugQuotes: ZenRule = {
+  id: "rs_debug_quotes",
+  principle: "`{:?}` shows exactly what came over the wire",
+  isRelevant: (code) => fnBody(code, "validate_location") !== null,
+  check: (code) => !/\\"\{\}\\"/.test(noComments(code)),
+  bonusXP: 5,
+  jolt: "`{:?}` on the address — quotes added, and any odd character escaped, so the log shows exactly what vasik sent. hand-written `\\\"{}\\\"` would print a smuggled quote as if it were real.",
+  suggestion: "`\\\"{}\\\"` quotes it by hand. `{:?}` quotes it AND escapes anything strange inside, so the log shows exactly what came over the wire.",
+};
+
 // ── Registry ──
 
 export const RUST_ZEN_RULES: Record<string, ZenRule[]> = {
@@ -971,4 +1318,18 @@ export const RUST_ZEN_RULES: Record<string, ZenRule[]> = {
   "chapter-09:hail": [fromMillis, mpscPath],
   "chapter-09:first": [loopTheTeams, sendIgnoreClosed],
   "chapter-09:timeout": [recvTimeout, sweepNoWait],
+  "chapter-10:scaffold": [oneStatementPerLine],
+  "chapter-10:lock": [dataInsideMutex, sharedSelf],
+  "chapter-10:sweep": [arcCloneExplicit, recordNotLock],
+  "chapter-10:snapshot": [shortLock, snapshotOwned],
+  "chapter-10:pulse": [atomicCounter, oneAtomicStep],
+  "chapter-10.2:scaffold": [braceOwnLine],
+  "chapter-10.2:parse": [parseErrorsUp, splitOnce],
+  "chapter-10.2:deadline": [checkedSub, padWithFormat],
+  "chapter-10.2:log": [reuseParser, isEmpty],
+  "chapter-11:scaffold": [spaceIndent],
+  "chapter-11:location": [noUnwrapNetwork, noRawIdent],
+  "chapter-11:manifest": [oneLocationMapper, readTheFlag],
+  "chapter-11:fetch": [statusBeforeBody, getQuestion],
+  "chapter-11:validate": [iterAny, debugQuotes],
 };

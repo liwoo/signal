@@ -1,5 +1,5 @@
 // ── JavaScript Zen ──
-// Idiom coaching for Acts I–III in JavaScript, under the shared step ids. Same
+// Idiom coaching for Acts I–IV in JavaScript, under the shared step ids. Same
 // contract as the Go rules in zen.ts: `check` is a robust heuristic over the
 // code's shape (comments and string contents scrubbed first), `isRelevant`
 // keeps a rule quiet when the player's code has nothing for it to judge.
@@ -1337,6 +1337,485 @@ const jsSweepNoWait: ZenRule = {
 };
 
 // ══════════════════════════════════════════════════════
+//  Act IV helpers
+// ══════════════════════════════════════════════════════
+
+/**
+ * A class method's body (scrubbed), found by name: `name(...) {` or
+ * `async name(...) {` that isn't a call (`.name(`) or a `function name(`.
+ */
+function findMethod(code: string, name: string): string | null {
+  const src = scrub(code);
+  const re = new RegExp(`(^|[\\s;{}])(?:async\\s+)?${name}\\s*\\(`, "gm");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src)) !== null) {
+    if (/\bfunction\s*$/.test(src.slice(0, m.index + m[1].length))) continue;
+    const open = m.index + m[0].length - 1;
+    const close = matchBracket(src, open);
+    if (close === -1) return null;
+    const rest = src.slice(close + 1);
+    const lead = rest.match(/^\s*/)![0].length;
+    if (rest[lead] !== "{") continue;
+    const start = close + 1 + lead;
+    const end = matchBracket(src, start);
+    return src.slice(start + 1, end === -1 ? src.length : end);
+  }
+  return null;
+}
+
+/** `src` with the argument list of every `.then(` call cut out. */
+function withoutThenArgs(src: string): string {
+  let out = src;
+  for (;;) {
+    const m = /\.\s*then\s*\(/.exec(out);
+    if (!m) return out;
+    const open = m.index + m[0].length - 1;
+    const close = matchBracket(out, open);
+    if (close === -1) return out.slice(0, m.index);
+    out = out.slice(0, m.index) + out.slice(close + 1);
+  }
+}
+
+/** The string literals (quotes kept) inside a named function. */
+function bodyStrings(code: string, name: string): string[] {
+  return (bodyTokens(code, name) ?? []).filter((t) => t.type === "string").map((t) => t.value);
+}
+
+/** A named function's body as written (comments and string contents intact). */
+function rawBody(code: string, name: string): string | null {
+  const span = locateFunction(mask(code), name);
+  return span ? code.slice(span.bodyStart, span.bodyEnd) : null;
+}
+
+/** The argument text of every `throw new …Error(` in `text`. */
+function thrownMessages(text: string): string[] {
+  return [...text.matchAll(/\bthrow\s+new\s+\w*Error\s*\(([^;\n]*)/g)].map((m) => m[1]);
+}
+
+/** The name a function stores `JSON.parse(...)` in, if any. */
+function parsedName(body: string): string | null {
+  return body.match(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*JSON\s*\.\s*parse\s*\(/)?.[1] ?? null;
+}
+
+// ══════════════════════════════════════════════════════
+//  Ch10 · Scaffold
+// ══════════════════════════════════════════════════════
+
+const jsSingleStatement: ZenRule = {
+  id: "js_single_statement",
+  principle: "a tap is one statement",
+  isRelevant: (code) => CONSOLE_LOG.test(scrub(code)),
+  check: (code) => statementLines(code).length === 1,
+  bonusXP: 5,
+  jolt: "one statement, one line, done. the sensor tap doesn't need ceremony — and this chapter you'll write a class with a lock in it. good to remember what the smallest program looks like first.",
+  suggestion: "the whole tap is one statement: `console.log(\"Hello World\");`. anything else in the file is something to read that does nothing.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10 · The lock
+// ══════════════════════════════════════════════════════
+
+const jsLockWholeSection: ZenRule = {
+  id: "js_lock_whole_section",
+  principle: "the whole read-await-write goes inside the lock",
+  isRelevant: (code) => {
+    const body = findMethod(code, "record");
+    return body !== null && /\bthis\s*\.\s*queue\b/.test(body) && /\bawait\b|\bwire\s*\(/.test(body);
+  },
+  check: (code) => {
+    const outside = withoutThenArgs(findMethod(code, "record")!);
+    return !/\bthis\s*\.\s*entries\b|\bawait\b|\bwire\s*\(/.test(outside);
+  },
+  bonusXP: 15,
+  jolt: "...the corridor. i remember the hum of the sensor bus.\n\nthe read, the wait on the wire and the write all sit inside the queue's `.then`. that's the critical section — everything between looking at the page and putting it back. guard half of it and the other half is where writes vanish.",
+  suggestion: "read `this.entries` inside the `.then(async () => { … })`, not before it. if the read happens outside the chain, two records still grab the same old page — the lock only guards what's inside it.",
+};
+
+const jsQueueStored: ZenRule = {
+  id: "js_queue_stored",
+  principle: "every writer joins the end of the line",
+  isRelevant: (code) => {
+    const body = findMethod(code, "record");
+    return body !== null && /\bthis\s*\.\s*queue\s*\.\s*then\s*\(/.test(body);
+  },
+  check: (code) => /\bthis\s*\.\s*queue\s*=(?!=)/.test(findMethod(code, "record")!),
+  bonusXP: 10,
+  jolt: "`this.queue = write;` — every new record stands behind the last one. forget that line and each write chains onto the same old promise: they all start together, and the lock is a door painted on a wall.",
+  suggestion: "store the chain back: `this.queue = write;`. without it every record waits on the same old promise, so they all run at once and the queue locks nothing.",
+};
+
+const jsReturnWrite: ZenRule = {
+  id: "js_return_write",
+  principle: "hand the caller something to wait on",
+  isRelevant: (code) => {
+    const body = findMethod(code, "record");
+    return body !== null && /\.\s*then\s*\(/.test(body);
+  },
+  check: (code) => /\breturn\b/.test(withoutThenArgs(findMethod(code, "record")!)),
+  bonusXP: 5,
+  jolt: "record hands back its write. whoever called it can wait for that entry to land — the sweep will need exactly that.",
+  suggestion: "`return write;` at the end of record. without it the caller has nothing to await, and it counts the log before the write lands.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10 · Ten writers
+// ══════════════════════════════════════════════════════
+
+const jsSweepAllAtOnce: ZenRule = {
+  id: "js_sweep_all_at_once",
+  principle: "start every writer, then wait once",
+  isRelevant: (code) => findFunction(code, "sweep") !== null,
+  check: (code) => {
+    const body = findFunction(code, "sweep")!.body;
+    return /\bPromise\s*\.\s*all\s*\(/.test(body) && !loopBodies(body).some((b) => /\bawait\b/.test(b));
+  },
+  bonusXP: 15,
+  jolt: "every record started before any is waited on, and one `Promise.all` catches them all. ten sensors really did hit the log at once — and the queue, not luck, kept them apart.",
+  suggestion: "an `await` inside the loop sends one sensor and waits before the next. it counts ten, but it never tests the lock. push every `log.record(...)` first, then `await Promise.all(jobs);`.",
+};
+
+const jsPadStart: ZenRule = {
+  id: "js_pad_start",
+  principle: "let padStart do the zeros",
+  isRelevant: (code) => {
+    const fn = findFunction(code, "sweep");
+    return fn !== null && /\.\s*record\s*\(/.test(fn.body);
+  },
+  check: (code) => /\.\s*padStart\s*\(/.test(rawBody(code, "sweep") ?? "") && !/<\s*10\b/.test(findFunction(code, "sweep")!.body),
+  bonusXP: 5,
+  jolt: "`padStart(2, \"0\")` — one call, and sensor 1 lines up under sensor 10. no `if` for the small numbers, no special case to forget when the grid grows to a hundred.",
+  suggestion: "skip the `id < 10` check — `String(id).padStart(2, \"0\")` pads any number to two digits in one call.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10 · Snapshot
+// ══════════════════════════════════════════════════════
+
+const jsSnapshotCopy: ZenRule = {
+  id: "js_snapshot_copy",
+  principle: "hand out a copy, never the live log",
+  isRelevant: (code) => findMethod(code, "snapshot") !== null,
+  check: (code) => {
+    const body = findMethod(code, "snapshot")!;
+    const copies = /\[\s*\.\.\.\s*this\s*\.\s*entries\s*\]|this\s*\.\s*entries\s*\.\s*(slice|toSorted)\s*\(|Array\s*\.\s*from\s*\(\s*this\s*\.\s*entries/.test(body);
+    return copies && !/\breturn\s+this\s*\.\s*entries\s*(;|$|\.\s*sort\s*\()/m.test(body);
+  },
+  bonusXP: 15,
+  jolt: "`[...this.entries].sort()` — a fresh array, sorted where nobody else can see. reeves can scribble on it, sort it, lose it. the log never notices. it's kira's encoder bug turned inside out: don't hand out a window onto memory you're still writing.",
+  suggestion: "`return this.entries` hands out the live log — and `.sort()` on it rearranges the real thing. copy first: `return [...this.entries].sort();`.",
+};
+
+const jsSnapshotNoAwait: ZenRule = {
+  id: "js_snapshot_no_await",
+  principle: "a read that never pauses needs no lock",
+  isRelevant: (code) => findMethod(code, "snapshot") !== null,
+  check: (code) => {
+    const src = scrub(code);
+    return !/\basync\s+snapshot\s*\(/.test(src) && !/\bawait\b|\.\s*then\s*\(/.test(findMethod(code, "snapshot")!);
+  },
+  bonusXP: 5,
+  jolt: "snapshot never awaits, so nothing can slip in while it copies. no queue, no promise — it hands back an array, not a promise of one. the lock is for code that pauses halfway, and this doesn't.",
+  suggestion: "snapshot doesn't need `async` or the queue. it never pauses, so nothing can run in the middle of it — return the sorted copy straight away.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10 · Pulse count
+// ══════════════════════════════════════════════════════
+
+const jsAtomicsNotPlusPlus: ZenRule = {
+  id: "js_atomics_not_plusplus",
+  principle: "a shared counter moves with Atomics",
+  isRelevant: (code) => findFunction(code, "pulse") !== null,
+  check: (code) => {
+    const body = findFunction(code, "pulse")!.body;
+    return /\bAtomics\s*\.\s*add\s*\(/.test(body) && !/\[\s*0\s*\]\s*(\+\+|\+=|=(?!=))|(\+\+)\s*[\w$]+\s*\[\s*0\s*\]/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "`Atomics.add`, never `total[0]++`. on one thread with no await between them, the two do the same thing. hand this counter to a worker and only one of them still counts right. you picked the one that survives.",
+  suggestion: "`total[0]++` is read, add, write — three steps. on one thread it's fine; share the array with a worker and two of them can both read 41 and both write 42. `Atomics.add(total, 0, 1)` is one step everywhere.",
+};
+
+const jsNoLockForCounter: ZenRule = {
+  id: "js_no_lock_for_counter",
+  principle: "one number gets an atomic, not a lock",
+  isRelevant: (code) => findFunction(code, "pulse") !== null,
+  check: (code) => !/\.\s*queue\b|\.\s*record\s*\(/.test(findFunction(code, "pulse")!.body),
+  bonusXP: 10,
+  jolt: "no queue in pulse. one number is exactly what atomics are for — nobody waits in line to add one. the log has a page and its length to keep straight, so it gets the lock. that's the whole decision rule.",
+  suggestion: "pulse doesn't need the log's queue. a single counter is what `Atomics.add` is for — lock compound state, atomic for one number.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10.2 · Scaffold
+// ══════════════════════════════════════════════════════
+
+const jsQuotesForPlainText: ZenRule = {
+  id: "js_quotes_for_plain_text",
+  principle: "plain text in plain quotes",
+  isRelevant: (code) => CONSOLE_LOG.test(scrub(code)) && codeTokens(code).some((t) => t.type === "string"),
+  check: (code) => !codeTokens(code).some((t) => t.type === "string" && t.value.startsWith("`") && !t.value.includes("${")),
+  bonusXP: 5,
+  jolt: "plain quotes for plain text. this chapter's backticks will be full of `${...}` — hours, minutes, events. when every backtick means a value drops in, the times are easy to spot.",
+  suggestion: "backticks are for text with a `${...}` in it. `\"Hello World\"` has nothing to fill in — plain quotes say so.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10.2 · Parse
+// ══════════════════════════════════════════════════════
+
+const parsesDate = (code: string) => {
+  const fn = findFunction(code, "parseGhostTime");
+  return fn !== null && /\bnew\s+Date\s*\(|\bDate\s*\.\s*(parse|UTC)\s*\(/.test(fn.body);
+};
+
+const jsUtcStamp: ZenRule = {
+  id: "js_utc_stamp",
+  principle: "say which clock a stamp is on",
+  isRelevant: parsesDate,
+  check: (code) => {
+    const strings = bodyStrings(code, "parseGhostTime");
+    const body = findFunction(code, "parseGhostTime")!.body;
+    return /\bDate\s*\.\s*UTC\s*\(/.test(body) || strings.some((s) => /Z["'`]$|[+-]00:?00["'`]$/.test(s));
+  },
+  bonusXP: 15,
+  jolt: "...the hub. reeves' voice: \"whose clock?\"\n\nthat `Z` on the end. without it `2024-03-15T02:30:00` is read as the local time of whatever machine runs it — mine, yours, ghost's. with it, it's one moment for everybody. you told the date which clock it's on.",
+  suggestion: "ghost's stamps are utc. without a `Z` on the end, `new Date(\"2024-03-15T02:30:00\")` is read as local time — right only on a machine that happens to sit on utc, hours off everywhere else. add it: `s.replace(\" \", \"T\") + \"Z\"`.",
+};
+
+const jsCheckInvalidDate: ZenRule = {
+  id: "js_check_invalid_date",
+  principle: "an Invalid Date is still a Date — look",
+  isRelevant: parsesDate,
+  check: (code) => /\bisNaN\s*\(/.test(findFunction(code, "parseGhostTime")!.body),
+  bonusXP: 10,
+  jolt: "`isNaN(d)` before you return it. javascript doesn't throw on a bad stamp — it hands you an Invalid Date that looks like any other until you do math with it. you looked.",
+  suggestion: "`new Date(\"garbage\")` doesn't throw — it gives an Invalid Date that poisons every sum it touches. check `isNaN(d)` and throw before you return it.",
+};
+
+const jsThrowNewError: ZenRule = {
+  id: "js_throw_new_error",
+  principle: "a rejected stamp says what it was",
+  isRelevant: (code) => {
+    const fn = findFunction(code, "parseGhostTime");
+    return fn !== null && /\bthrow\b/.test(fn.body);
+  },
+  check: (code) => {
+    const param = paramNames(code, "parseGhostTime")[0];
+    const thrown = thrownMessages(rawBody(code, "parseGhostTime") ?? "");
+    return !!param && thrown.length > 0 && thrown.every((t) => new RegExp(`\\b${param}\\b`).test(t));
+  },
+  bonusXP: 10,
+  jolt: "the error carries the stamp that failed. when the hub coughs up something strange at three in the morning, the log says exactly what it choked on.",
+  suggestion: "put the bad stamp in the error: ``throw new Error(`bad stamp: ${s}`);``. a bare `new Error()` tells whoever catches it that something failed, not what.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10.2 · Deadline
+// ══════════════════════════════════════════════════════
+
+const jsNewDateNoMutate: ZenRule = {
+  id: "js_new_date_no_mutate",
+  principle: "build a new Date — never move the one you were given",
+  isRelevant: (code) => findFunction(code, "deadline") !== null,
+  check: (code) => {
+    const body = findFunction(code, "deadline")!.body;
+    return /\bnew\s+Date\s*\(/.test(body) && !/\.\s*set\w*\s*\(/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "a new Date, built from the breach's milliseconds. `breach` is still two thirty. the terminal asked for a second deadline from the same breach, and got the right one — because you never moved the first.",
+  suggestion: "`setHours` and friends change the Date you call them on — the caller's `breach` moves too. build a new one: `new Date(breach.getTime() + hours * 3_600_000)`.",
+};
+
+const jsNamedMs: ZenRule = {
+  id: "js_named_ms",
+  principle: "make the milliseconds readable",
+  isRelevant: (code) => /\b(3_?600_?000|60_?000|60\s*\*\s*60\s*\*\s*1000)\b/.test(scrub(code)),
+  check: (code) => !/\b3600000\b|\b60000\b/.test(scrub(code)),
+  bonusXP: 5,
+  jolt: "`3_600_000` — the underscores do nothing for the machine and everything for the reader. one glance and it's an hour, not a typo with an extra zero.",
+  suggestion: "write `3600000` as `3_600_000` (or name it, `const HOUR = 3_600_000;`). the underscores don't change the number — they make a missing zero impossible to miss.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch10.2 · Security log
+// ══════════════════════════════════════════════════════
+
+const jsFloorMinutes: ZenRule = {
+  id: "js_floor_minutes",
+  principle: "count minutes that have happened",
+  isRelevant: (code) => {
+    const fn = findFunction(code, "formatLog");
+    return fn !== null && /\bMath\s*\.\s*(floor|round|ceil|trunc)\s*\(/.test(fn.body);
+  },
+  check: (code) => !/\bMath\s*\.\s*(round|ceil)\s*\(/.test(findFunction(code, "formatLog")!.body),
+  bonusXP: 10,
+  jolt: "`Math.floor` — eight and a half minutes is minute eight. rounding would stamp an event a minute before it happened, and in a log about stolen time, that's the one lie we can't tell.",
+  suggestion: "round turns 8.5 minutes into 9 — a minute that hasn't happened. `Math.floor` counts only whole minutes gone by.",
+};
+
+const jsReuseParser: ZenRule = {
+  id: "js_reuse_parser",
+  principle: "one place knows how to read a stamp",
+  isRelevant: (code) => findFunction(code, "formatLog") !== null && findFunction(code, "parseGhostTime") !== null,
+  check: (code) => {
+    const body = findFunction(code, "formatLog")!.body;
+    return /\bparseGhostTime\s*\(/.test(body) && !/\bnew\s+Date\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "formatLog reads every stamp through parseGhostTime. the Z, the T, the invalid check — all in one place. if ghost changes its format tonight, you fix one function.",
+  suggestion: "use `parseGhostTime(times[i])` instead of building the Date again. the utc rule and the bad-stamp check already live there — copy them and one copy will drift.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch11 · Scaffold
+// ══════════════════════════════════════════════════════
+
+const jsNoGluedText: ZenRule = {
+  id: "js_no_glued_text",
+  principle: "one string, not pieces",
+  isRelevant: (code) => CONSOLE_LOG.test(scrub(code)),
+  check: (code) => !hasStringConcat(codeTokens(code)),
+  bonusXP: 5,
+  jolt: "one string, whole. this chapter strings arrive from a hostile network — the fewer pieces you glue together yourself, the fewer seams there are to check.",
+  suggestion: "`\"Hello \" + \"World\"` is two strings glued at run time. write the text you mean in one piece: `\"Hello World\"`.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch11 · Location
+// ══════════════════════════════════════════════════════
+
+const jsPickFields: ZenRule = {
+  id: "js_pick_fields",
+  principle: "keep only the fields you trust",
+  isRelevant: (code) => {
+    const fn = findFunction(code, "parseLocation");
+    return fn !== null && /\bJSON\s*\.\s*parse\s*\(/.test(fn.body);
+  },
+  check: (code) => {
+    const body = findFunction(code, "parseLocation")!.body;
+    if (/\breturn\s+JSON\s*\.\s*parse\s*\(/.test(body)) return false;
+    const name = parsedName(body);
+    if (name && new RegExp(`\\breturn\\s+${name.replace("$", "\\$")}\\s*(;|$|\\})`, "m").test(body)) return false;
+    if (/\.\.\.\s*JSON\s*\.\s*parse/.test(body) || (name && new RegExp(`\\.\\.\\.\\s*${name.replace("$", "\\$")}\\b`).test(body))) return false;
+    return /\btype\b/.test(body) && /\baddress\b/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...a dead drop, years ago. reeves: \"take what you came for. leave the rest.\"\n\n`{ type: data.type, address: data.address }` — two fields out, everything else left on the wire. that frame carried a route nobody asked for. in your code it doesn't exist.",
+  suggestion: "JSON.parse hands you everything the sender put in — that frame had a `route` nobody asked for. build a new object with the fields you trust: `{ type: data.type, address: data.address }`.",
+};
+
+const jsLetParseThrow: ZenRule = {
+  id: "js_let_parse_throw",
+  principle: "don't swallow a corrupt frame",
+  isRelevant: (code) => findFunction(code, "parseLocation") !== null,
+  check: (code) => !/\bcatch\b/.test(findFunction(code, "parseLocation")!.body),
+  bonusXP: 10,
+  jolt: "no try/catch around JSON.parse. a broken frame throws, and it keeps throwing until it reaches someone who can decide what to do. parseLocation's only job is to read — or refuse.",
+  suggestion: "don't catch JSON.parse's error inside parseLocation. returning something half-empty hides the corruption — let the SyntaxError fly and the caller decides.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch11 · Manifest
+// ══════════════════════════════════════════════════════
+
+const jsMapLocations: ZenRule = {
+  id: "js_map_locations",
+  principle: "map the list into the shape you trust",
+  isRelevant: (code) => {
+    const fn = findFunction(code, "parseManifest");
+    return fn !== null && /\blocations\b/.test(fn.body);
+  },
+  check: (code) => {
+    const body = findFunction(code, "parseManifest")!.body;
+    return /\.\s*map\s*\(/.test(body) && !/\.\s*push\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`.map((l) => ({ type: l.type, address: l.address }))` — every location becomes the same two-field shape in one expression. the object you return reads like the json it came from.",
+  suggestion: "build the locations with `map`, not a loop that pushes: `data.contact.locations.map((l) => ({ type: l.type, address: l.address }))`.",
+};
+
+const jsCheckShape: ZenRule = {
+  id: "js_check_shape",
+  principle: "check the shape before you trust it",
+  isRelevant: (code) => findFunction(code, "parseManifest") !== null,
+  check: (code) => /\btypeof\b|\bArray\s*\.\s*isArray\s*\(/.test(findFunction(code, "parseManifest")!.body),
+  bonusXP: 10,
+  jolt: "`Array.isArray` before the map, `typeof` before you trust a flag. picking fields says which ones you want. checking them says they're what you think they are. vasik can put anything in a field.",
+  suggestion: "picking fields isn't checking them. vasik could send `\"verified\": \"yes\"` or locations as a string. `Array.isArray(data.contact.locations)` and `typeof data.verified === \"boolean\"` — throw if not.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch11 · Fetch
+// ══════════════════════════════════════════════════════
+
+const fetchBody = (code: string) => findFunction(code, "fetchManifest")?.body ?? null;
+
+const jsCheckResOk: ZenRule = {
+  id: "js_check_res_ok",
+  principle: "an answer is not a success",
+  isRelevant: (code) => /\bfetch\s*\(/.test(fetchBody(code) ?? ""),
+  check: (code) => /\.\s*(ok|status)\b/.test(fetchBody(code)!),
+  bonusXP: 15,
+  jolt: "...a lab, a server that answered every request with a cheerful page that said \"error\".\n\nyou checked `res.ok`. fetch resolves for every answer — 200, 404, 503. only you can tell a reply from a success.",
+  suggestion: "fetch resolves for a 503 just like a 200 — it only rejects when nothing answers at all. check ``if (!res.ok) throw new Error(`relay returned ${res.status}`);`` before you read the body.",
+};
+
+const jsReadBodyOnce: ZenRule = {
+  id: "js_read_body_once",
+  principle: "the body arrives once",
+  isRelevant: (code) => /\.\s*(text|json)\s*\(/.test(fetchBody(code) ?? ""),
+  check: (code) => (fetchBody(code)!.match(/\.\s*(text|json)\s*\(/g) ?? []).length === 1,
+  bonusXP: 5,
+  jolt: "one read of the body. a response streams in once — read it as text or as json, then pass that along. read it twice and the second read finds nothing there.",
+  suggestion: "read the body once — `await res.text()` — and keep it. a second `.text()` or `.json()` on the same response throws: the body's already been used.",
+};
+
+const jsStatusInError: ZenRule = {
+  id: "js_status_in_error",
+  principle: "say what the relay said",
+  isRelevant: (code) => /\bthrow\b/.test(fetchBody(code) ?? ""),
+  check: (code) => {
+    return thrownMessages(rawBody(code, "fetchManifest") ?? "").some((t) => /\.\s*status\b/.test(t));
+  },
+  bonusXP: 5,
+  jolt: "`relay returned 503`. the error says what the relay said. offline, overloaded, or refusing you on purpose — the number tells reeves which.",
+  suggestion: "put the status in the error: ``throw new Error(`relay returned ${res.status}`);``. \"fetch failed\" could mean anything. 503 means the relay is down.",
+};
+
+// ══════════════════════════════════════════════════════
+//  Ch11 · Validate
+// ══════════════════════════════════════════════════════
+
+const jsThrowNotFalse: ZenRule = {
+  id: "js_throw_not_false",
+  principle: "a failed check throws, it doesn't whisper",
+  isRelevant: (code) => findFunction(code, "validateLocation") !== null,
+  check: (code) => {
+    const body = findFunction(code, "validateLocation")!.body;
+    return /\bthrow\b/.test(body) && !/\breturn\s+(true|false)\b/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "a tampered address throws. it doesn't return `false` and hope somebody reads it. if the caller forgets to check, the escape stops right there instead of walking me into district 4.",
+  suggestion: "returning `false` is easy to ignore — the caller can walk straight past it. throw the error, with the address in it. clean addresses just `return;`.",
+};
+
+const jsSomeForAny: ZenRule = {
+  id: "js_some_for_any",
+  principle: "some() asks 'any of these?'",
+  isRelevant: (code) => {
+    const fn = findFunction(code, "validateLocation");
+    return fn !== null && /\.\s*includes\s*\(/.test(fn.body);
+  },
+  check: (code) => {
+    const body = findFunction(code, "validateLocation")!.body;
+    return /\.\s*some\s*\(/.test(body) && !/\b(let|var)\s+[\w$]+\s*=\s*(false|true)\b/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`safeDistricts.some((d) => loc.address.includes(d))` — the question, asked the way you'd say it out loud. no flag to set, no flag to forget to check.",
+  suggestion: "`safeDistricts.some((d) => loc.address.includes(d))` asks \"is any district in here\" in one line — no `let found = false` to set and check.",
+};
+
+// ══════════════════════════════════════════════════════
 //  Registry
 // ══════════════════════════════════════════════════════
 
@@ -1368,4 +1847,18 @@ export const JAVASCRIPT_ZEN_RULES: Record<string, ZenRule[]> = {
   "chapter-09:hail": [jsDelayParam, jsSyncExecutor, jsNoRedundantAsync],
   "chapter-09:first": [jsRaceEveryTeam, jsNoThenChain],
   "chapter-09:timeout": [jsDeadlineParam, jsSweepNoWait],
+  "chapter-10:scaffold": [jsSingleStatement],
+  "chapter-10:lock": [jsLockWholeSection, jsQueueStored, jsReturnWrite],
+  "chapter-10:sweep": [jsSweepAllAtOnce, jsPadStart],
+  "chapter-10:snapshot": [jsSnapshotCopy, jsSnapshotNoAwait],
+  "chapter-10:pulse": [jsAtomicsNotPlusPlus, jsNoLockForCounter],
+  "chapter-10.2:scaffold": [jsQuotesForPlainText],
+  "chapter-10.2:parse": [jsUtcStamp, jsCheckInvalidDate, jsThrowNewError],
+  "chapter-10.2:deadline": [jsNewDateNoMutate, jsNamedMs],
+  "chapter-10.2:log": [jsFloorMinutes, jsReuseParser],
+  "chapter-11:scaffold": [jsNoGluedText],
+  "chapter-11:location": [jsPickFields, jsLetParseThrow],
+  "chapter-11:manifest": [jsMapLocations, jsCheckShape],
+  "chapter-11:fetch": [jsCheckResOk, jsReadBodyOnce, jsStatusInError],
+  "chapter-11:validate": [jsThrowNotFalse, jsSomeForAny],
 };

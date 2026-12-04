@@ -6,10 +6,11 @@
 // Map legend (see types.ts): # wall · . floor · = bars · d locked door ·
 // D open doorway · T terminal · k keypad · p panel · b bunk · h hide spot ·
 // v vent duct · o vent hatch · s server rack · c maintenance box · x exit ·
-// * floor under a ceiling light · m maya spawn · r reeves · L the lockmaster.
+// * floor under a ceiling light · m maya spawn · r reeves · L the lockmaster ·
+// ^ live pressure plate (blocks walking, not sight).
 // Interactable ids are "<kind>-<n>" in reading order (row-major).
 
-import type { AdventureLevel } from "./types";
+import type { AdventureLevel, LevelLight } from "./types";
 
 /** Hide a book chapter (B) on a floor tile of a shared map. */
 function placeBook(map: string[], x: number, y: number): string[] {
@@ -1514,6 +1515,606 @@ export const BOSS_03_COMPLETE_LEVEL: AdventureLevel = {
   endCard: { text: "ACT III COMPLETE", sub: "NEXT · SENSOR SWEEP" },
 };
 
+// ════════════════════════════════════════════════════════════════════
+// ACT IV · THE BREACH
+// The exit corridor: a sensor grid, the security hub two doors east, an
+// uplink closet off the corridor, and Terminal 2 where Vasik opens his
+// channel. The pages are Reeves' again. Branch-neutral: these beats play the
+// same whether Kira was trusted or rejected.
+// ════════════════════════════════════════════════════════════════════
+
+// ── Exit corridor · sensor grid ──
+// Stair landing (left) → the corridor sown with ten pressure plates (^) in a
+// slalom across its middle (one plate per column — there is always a way
+// through), a sweep team walking the clear lanes above and below, a shadow in
+// the middle → the feed alcove (right): the feed-line terminal, the sensor junction
+// box. The sealed door in the alcove's east wall leads on toward the
+// security hub (opened in the aftermath).
+
+const SENSOR_GRID = [
+  "##############################",
+  "#....#.......*.......#.T######",
+  "#.m..D..^...^...^..^.#..#....#",
+  "#....#....^..h.^..^..#..d....#",
+  "#..*.#...^....^..^...D..#....#",
+  "#....#.......*.......#c.######",
+  "##############################",
+];
+
+/**
+ * The sweep team: a lap of the clear lanes, stopping at each end to look back
+ * down the lane he just walked. Neither doorway is in his light while he
+ * stands; the feed alcove's is only watched as he walks up the east lane.
+ */
+const SWEEP_ROUTE = [
+  { x: 19, y: 1, face: "left" as const, waitMs: 1500 },
+  { x: 7, y: 1, waitMs: 400 },
+  { x: 7, y: 5, face: "right" as const, waitMs: 1500 },
+  { x: 19, y: 5, waitMs: 400 },
+];
+
+export const CHAPTER_10_INTRO_LEVEL: AdventureLevel = {
+  id: "chapter-10-intro",
+  title: "CHAPTER 10",
+  subtitle: "SENSOR SWEEP",
+  location: "EXIT CORRIDOR · SENSOR GRID",
+  theme: "corridor",
+  map: placeBook(SENSOR_GRID, 23, 5), // wedged by the sensor junction box in the feed alcove
+  lights: [
+    { x: 12, y: 3, color: "danger", intensity: 3, range: 5 },
+    { x: 22, y: 3, color: "term", intensity: 5, range: 4 },
+  ],
+  ambience: ["facility-hum", "tension-drone"],
+  opening: "whatever kira is now, this corridor is the only way out. and the floor is listening.",
+  guards: [
+    {
+      id: "sweep",
+      delayMs: 3800,
+      warning: { thought: "a sweep team walking the line. wait for his back, then go.", leadMs: 2200 },
+      route: SWEEP_ROUTE,
+      loop: "cycle",
+      speed: 1.4,
+      range: 4.5,
+    },
+  ],
+  objectives: [
+    {
+      id: "cross",
+      stake: "the corridor floor is wired with pressure plates and a sweep team walks it. thread between the plates to the shadow in the middle.",
+      kind: "reach",
+      target: "hide-1",
+      checkpoint: true,
+      thought: "ten plates. every one of them reports to ghost. don't touch one.",
+      done: "half way. the plates hum under the floor.",
+    },
+    {
+      id: "chapter",
+      stake: "reeves left pages wedged by the sensor junction box in the feed alcove. take them before the feed lines.",
+      kind: "interact",
+      target: "book-1",
+      verb: "TAKE THE PAGES",
+      durationMs: 1200,
+      checkpoint: true,
+      thought: "paper wedged by the junction box. her hand again.",
+      done: "her pages. she knew this floor would be crowded.",
+    },
+    {
+      id: "tap",
+      stake: "every plate streams into one log ghost reads. tap the feed lines and mirror it, so reeves sees what the grid sees.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "TAP THE FEED LINES",
+      durationMs: 1600,
+      checkpoint: true,
+      thought: "ten sensors. one log. everyone writing at once.",
+      cues: [
+        { atMs: 300, after: "interact", voice: { from: "reeves", text: "Mirror it exactly, Maya. A torn mirror shows me an empty corridor that isn't." } },
+      ],
+      done: "ten writers and one log. it needs a lock.",
+      sfx: "terminal-beep",
+    },
+  ],
+  ending: "relinquish",
+  handoff: "CONTROL → SENSOR FEED",
+};
+
+export const CHAPTER_10_COMPLETE_LEVEL: AdventureLevel = {
+  id: "chapter-10-complete",
+  title: "CHAPTER 10 COMPLETE",
+  subtitle: "THE GRID IS LYING ABOUT TIME",
+  location: "EXIT CORRIDOR · SENSOR GRID",
+  theme: "corridor",
+  map: [
+    "##############################",
+    "#....#.......*.......#mT######",
+    "#....D..^...^...^..^.#..#....#",
+    "#....#....^..h.^..^..#..d...x#",
+    "#..*.#...^....^..^...D..#....#",
+    "#....#.......*.......#c.######",
+    "##############################",
+  ],
+  lights: [
+    { x: 12, y: 3, color: "danger", intensity: 3, range: 5 },
+    { x: 22, y: 3, color: "term", intensity: 5, range: 4 },
+    { x: 27, y: 3, color: "cool", intensity: 4, range: 4 },
+  ],
+  ambience: ["facility-hum"],
+  guards: [{ id: "sweep", route: SWEEP_ROUTE, loop: "cycle", speed: 1.3, range: 4.5 }],
+  objectives: [
+    {
+      id: "mirror",
+      stake: "the mirror holds. ten sensors, nothing lost. now read what it actually says.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "READ THE MIRROR",
+      durationMs: 3200,
+      thought: "ten for ten. not one write torn.",
+      cues: [
+        { atMs: 0, sfx: "handshake-confirm", flash: "signal" },
+        { atMs: 300, after: "interact", thought: "sensor six. sweep team delta. logged at three ten." },
+        { atMs: 1300, after: "interact", sfx: "dread-sting", thought: "that's forty minutes from now. sensors don't log the future." },
+        { atMs: 2300, after: "interact", voice: { from: "reeves", text: "Then the grid is not on our clock. Which raises the question of what clock GHOST is on." } },
+      ],
+      done: "the master countdown is in the security hub. two doors east.",
+      unlocks: ["door-1"],
+    },
+    {
+      id: "hub",
+      stake: "the security hub holds ghost's master countdown, two doors east. we do the math ourselves there. every timestamp.",
+      kind: "reach",
+      target: "exit-1",
+      checkpoint: true,
+      thought: "every timestamp. now.",
+      done: "the security hub.",
+    },
+  ],
+  ending: "exit",
+  endCard: { text: "CHAPTER 10 COMPLETE", sub: "NEXT · COUNTDOWN CLOCK" },
+};
+
+// ── Exit corridor · security hub ──
+// Entry landing (left) → the hub floor: a wall of monitors along the north,
+// two monitor banks for cover with a shadow between them, duty desks by
+// each wall, an operator doing rounds → the countdown dais (right) behind
+// an open doorway, the master countdown terminal under a red lamp, the
+// page under its console.
+
+const SECURITY_HUB = [
+  "#######################",
+  "#...#.s.s.s.s.s.#.....#",
+  "#.m.D...........#..*..#",
+  "#...#...ss..ss..#.....#",
+  "#.*.#.....h.....D..T..#",
+  "#...#...ss..ss..#.....#",
+  "#...#c.........c#.....#",
+  "#######################",
+];
+
+const OPERATOR_ROUTE = [
+  { x: 14, y: 2, face: "down" as const, waitMs: 1500 },
+  { x: 7, y: 2, waitMs: 400 },
+  { x: 7, y: 6, face: "up" as const, waitMs: 1500 },
+  { x: 14, y: 6, waitMs: 400 },
+];
+
+const HUB_LIGHTS: LevelLight[] = [
+  { x: 10, y: 1, color: "term", intensity: 5, range: 5 },
+  { x: 19, y: 4, color: "danger", intensity: 6, range: 4 },
+];
+
+export const CHAPTER_10_2_INTRO_LEVEL: AdventureLevel = {
+  id: "chapter-10-2-intro",
+  title: "CHAPTER 10.2",
+  subtitle: "COUNTDOWN CLOCK",
+  location: "EXIT CORRIDOR · SECURITY HUB",
+  theme: "server",
+  map: placeBook(SECURITY_HUB, 19, 5), // under the master countdown console
+  lights: HUB_LIGHTS,
+  ambience: ["facility-hum", "tension-drone"],
+  opening: "the security hub. every clock in the building answers to the one on that dais.",
+  guards: [
+    {
+      id: "operator",
+      delayMs: 3600,
+      warning: { thought: "the hub operator is doing rounds. stay out of his light.", leadMs: 2200 },
+      route: OPERATOR_ROUTE,
+      loop: "cycle",
+      speed: 1.4,
+      range: 4.5,
+    },
+  ],
+  objectives: [
+    {
+      id: "cross",
+      stake: "the countdown terminal is on the dais past the monitor banks. get to the shadow between the banks.",
+      kind: "reach",
+      target: "hide-1",
+      checkpoint: true,
+      thought: "between the banks. the screens wash out his view.",
+      done: "the dais is right there.",
+    },
+    {
+      id: "chapter",
+      stake: "reeves' pages are under the master countdown console. take them before you touch the clock.",
+      kind: "interact",
+      target: "book-1",
+      verb: "TAKE THE PAGES",
+      durationMs: 1200,
+      checkpoint: true,
+      thought: "paper under the console.",
+      done: "her pages again. she's been doing the math on ghost's clock too.",
+    },
+    {
+      id: "clock",
+      stake: "ghost says twelve hours from the breach until the doors seal for good. the master terminal has every timestamp. check it yourself.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "WAKE THE CLOCK TERMINAL",
+      durationMs: 1600,
+      checkpoint: true,
+      thought: "one clock. everything else counts from it.",
+      cues: [
+        { atMs: 300, after: "interact", sfx: "warning-beep", voice: { from: "ghost", text: "DEADLOCK PROTOCOL ARMED. T-MINUS COUNTING." } },
+        { atMs: 1200, after: "interact", voice: { from: "reeves", text: "Trust arithmetic, not displays." } },
+      ],
+      done: "twelve hours, it says. i'll do the math myself.",
+      sfx: "terminal-beep",
+    },
+  ],
+  ending: "relinquish",
+  handoff: "CONTROL → MASTER COUNTDOWN",
+};
+
+export const CHAPTER_10_2_COMPLETE_LEVEL: AdventureLevel = {
+  id: "chapter-10-2-complete",
+  title: "CHAPTER 10.2 COMPLETE",
+  subtitle: "THREE STOLEN HOURS",
+  location: "EXIT CORRIDOR · SECURITY HUB",
+  theme: "server",
+  map: [
+    "#######################",
+    "#...#.s.s.s.s.s.#.....#",
+    "#...D...........#..*..#",
+    "#...#...ss..ss..#.....#",
+    "#.*.#.....h.....D.mT..#",
+    "#...#...ss..ss..#.....#",
+    "#x..#c.........c#.....#",
+    "#######################",
+  ],
+  lights: HUB_LIGHTS,
+  ambience: ["facility-hum"],
+  // Same lap, half a lap on: he starts at the far desk looking north.
+  guards: [{ id: "operator", route: [...OPERATOR_ROUTE.slice(2), ...OPERATOR_ROUTE.slice(0, 2)], loop: "cycle", speed: 1.3, range: 4.5 }],
+  objectives: [
+    {
+      id: "gap",
+      stake: "the log is laid out in minutes since the breach. read it for the gap.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "RUN THE LOG",
+      durationMs: 3400,
+      thought: "every event, counted from the cell.",
+      cues: [
+        { atMs: 0, sfx: "handshake-confirm", flash: "term" },
+        { atMs: 300, after: "interact", thought: "shaft accessed, plus forty five. floor two, plus two twenty five." },
+        { atMs: 1300, after: "interact", sfx: "dread-sting", thought: "three hours between them. that climb took me twenty minutes." },
+        { atMs: 2400, after: "interact", voice: { from: "reeves", text: "GHOST is playing with time. The twelve hours might not be real." } },
+      ],
+      done: "then the deadline is whatever ghost says it is. we stop waiting for it.",
+    },
+    {
+      id: "uplink",
+      stake: "if the clock lies, so can everything else. the uplink closet off the corridor is where we find out where we're running to.",
+      kind: "reach",
+      target: "exit-1",
+      checkpoint: true,
+      thought: "someone set the clock back while i was in the walls.",
+      done: "uplink closet two.",
+    },
+  ],
+  ending: "exit",
+  endCard: { text: "CHAPTER 10.2 COMPLETE", sub: "NEXT · CONTACT RETRIEVAL" },
+};
+
+// ── Exit corridor · uplink closet 2 ──
+// The corridor across the top (the audit sweep walks it and stops to look
+// through the closet doorway) → a dim service closet below: three uplink
+// racks with a gap between two of them to hide in, a patch panel by the door,
+// the uplink console in the far corner. Nothing outside the closet but dark.
+
+const UPLINK_CLOSET = [
+  "####################",
+  "#m.......*.........#",
+  "#..................#",
+  "#######D############",
+  "     #..s.shs.#     ",
+  "     #........#     ",
+  "     #c......T#     ",
+  "     ##########     ",
+];
+
+const UPLINK_LIGHTS: LevelLight[] = [
+  { x: 12, y: 6, color: "term", intensity: 4, range: 3 },
+  { x: 10, y: 5, color: "cool", intensity: 2, range: 3 },
+];
+
+export const CHAPTER_11_INTRO_LEVEL: AdventureLevel = {
+  id: "chapter-11-intro",
+  title: "CHAPTER 11",
+  subtitle: "CONTACT RETRIEVAL",
+  location: "EXIT CORRIDOR · UPLINK CLOSET 2",
+  theme: "comms",
+  map: placeBook(UPLINK_CLOSET, 6, 5), // behind the patch panel by the door
+  lights: UPLINK_LIGHTS,
+  ambience: ["facility-hum", "dark-drone-1"],
+  opening: "the safe house is out there somewhere. the only line to it runs through that closet.",
+  guards: [
+    {
+      // The audit sweep: in from the east, stops to look through the closet
+      // doorway, walks on, and comes back the same way.
+      id: "audit",
+      delayMs: 4200,
+      warning: { thought: "an audit sweep coming down the corridor. into the closet, now.", leadMs: 2400, sfx: "warning-beep" },
+      route: [
+        { x: 13, y: 1, waitMs: 300 },
+        { x: 7, y: 2, face: "down", waitMs: 2600 },
+        { x: 2, y: 2, face: "right", waitMs: 1400 },
+      ],
+      speed: 1.2,
+      range: 4.5,
+    },
+  ],
+  objectives: [
+    {
+      id: "slip",
+      stake: "an audit sweep checks every door on this corridor. get into uplink closet two and into the gap between the racks.",
+      kind: "reach",
+      target: "hide-1",
+      checkpoint: true,
+      thought: "closet two. the gap between the racks.",
+      cues: [
+        { atMs: 1200, sfx: "message-receive", voice: { from: "ghost", text: "NETWORK AUDIT INBOUND. SECTOR 4." } },
+      ],
+      done: "in. don't breathe.",
+    },
+    {
+      id: "wait",
+      stake: "the sweep looks into the closet as he passes. stay in the gap between the racks until he moves on.",
+      kind: "hold",
+      target: "hide-1",
+      durationMs: 7000,
+      checkpoint: true,
+      thought: "boots at the door. stay still.",
+      done: "he's moving on. not for long.",
+    },
+    {
+      id: "chapter",
+      stake: "reeves' pages are behind the patch panel by the door. take them while the sweep is down the corridor.",
+      kind: "interact",
+      target: "book-1",
+      verb: "TAKE THE PAGES",
+      durationMs: 1200,
+      checkpoint: true,
+      thought: "the patch panel. right in his line from the door.",
+      done: "folded small. reading what strangers send you, and not believing it.",
+    },
+    {
+      id: "uplink",
+      stake: "the safe house posts where to run on a dead-drop relay. the uplink is the only line out. get on it before the next sweep.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "OPEN THE UPLINK",
+      durationMs: 1600,
+      checkpoint: true,
+      thought: "one address between us and nothing.",
+      cues: [
+        { atMs: 300, after: "interact", voice: { from: "reeves", text: "Fetch it, read it, and check every field. Someone else is on this network." } },
+      ],
+      done: "ferryman's manifest. somewhere on the other end of this wire.",
+      sfx: "terminal-beep",
+    },
+  ],
+  ending: "relinquish",
+  handoff: "CONTROL → UPLINK",
+};
+
+export const CHAPTER_11_COMPLETE_LEVEL: AdventureLevel = {
+  id: "chapter-11-complete",
+  title: "CHAPTER 11 COMPLETE",
+  subtitle: "THE ADDRESS WAS REWRITTEN",
+  location: "EXIT CORRIDOR · UPLINK CLOSET 2",
+  theme: "comms",
+  map: [
+    "####################",
+    "#........*........x#",
+    "#..................#",
+    "#######D############",
+    "     #..s.shs.#     ",
+    "     #........#     ",
+    "     #c.....mT#     ",
+    "     ##########     ",
+  ],
+  lights: UPLINK_LIGHTS,
+  ambience: ["facility-hum"],
+  guards: [
+    {
+      // The sweep works the west end now: a look into the closet, a look back up the corridor.
+      id: "audit",
+      route: [
+        { x: 7, y: 2, face: "down", waitMs: 2400 },
+        { x: 2, y: 2, face: "right", waitMs: 1600 },
+      ],
+      speed: 1.2,
+      range: 4.5,
+    },
+  ],
+  objectives: [
+    {
+      id: "verify",
+      stake: "the manifest came down clean. check every address against the districts we know are safe.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "VALIDATE THE ADDRESS",
+      durationMs: 3600,
+      thought: "verification flag true. that proves nothing.",
+      cues: [
+        { atMs: 0, sfx: "handshake-confirm", flash: "term" },
+        { atMs: 300, after: "interact", thought: "primary. warehouse 2, corvin yard, district 4. rejected." },
+        { atMs: 1300, after: "interact", sfx: "warning-beep", thought: "ferryman's primary was pier 9. someone rewrote it in flight." },
+        { atMs: 2300, after: "interact", sfx: "dread-sting", voice: { from: "vasik", text: "You'd have liked District 4. Very quiet. Very few exits." } },
+      ],
+      done: "we use the backup. rell foundry. and no one on this channel hears it.",
+    },
+    {
+      id: "out",
+      stake: "the address was rewritten in flight. say nothing more on this network. get back to the exit corridor.",
+      kind: "reach",
+      target: "exit-1",
+      checkpoint: true,
+      thought: "district seven. keep it in my head, not on a wire.",
+      cues: [
+        { atMs: 900, voice: { from: "reeves", text: "Then we stop trusting this network. Completely." } },
+      ],
+      done: "the exit corridor. every screen still lit.",
+    },
+  ],
+  ending: "exit",
+  endCard: { text: "CHAPTER 11 COMPLETE", sub: "NEXT · VASIK · TERMINAL 2" },
+};
+
+// ── Exit corridor · Terminal 2 ──
+// The last stretch of the exit corridor, cut into segments by five sealed
+// doors on the escape route. Maya's segment (left) holds Terminal 2 (the
+// page taped under it) and an emergency locker; the city side is past the
+// fifth door. Every screen is dark — only door lamps, emergency glow, and
+// Terminal 2 itself. Vasik is never seen: he is the voice on Terminal 2.
+
+const TERMINAL_2 = [
+  "##############################",
+  "#.....T#....#....#....#....#.#",
+  "#......#....#....#....#....#.#",
+  "#m.....d....d....d....d....d.#",
+  "#......#....#....#....#....#.#",
+  "#c.....#....#....#....#....#.#",
+  "##############################",
+];
+
+export const BOSS_04_INTRO_LEVEL: AdventureLevel = {
+  id: "boss-04-intro",
+  title: "BOSS",
+  subtitle: "VASIK · TERMINAL 2",
+  location: "EXIT CORRIDOR · TERMINAL 2",
+  theme: "boss",
+  map: placeBook(TERMINAL_2, 6, 2), // taped under the corridor terminal
+  lights: [
+    { x: 6, y: 2, color: "danger", intensity: 7, range: 4 },
+    { x: 3, y: 3, color: "cool", intensity: 2.5, range: 5 },
+    { x: 10, y: 3, color: "danger", intensity: 1.5, range: 3 },
+    { x: 15, y: 3, color: "danger", intensity: 1.5, range: 3 },
+    { x: 20, y: 3, color: "danger", intensity: 1.5, range: 3 },
+    { x: 25, y: 3, color: "danger", intensity: 1.5, range: 3 },
+  ],
+  ambience: ["tension-drone", "dark-drone-2"],
+  opening: "every screen in the corridor just went black. all of them, at once.",
+  guards: [],
+  objectives: [
+    {
+      id: "chapter",
+      stake: "reeves taped pages under terminal 2. take them before you answer anything on it.",
+      kind: "interact",
+      target: "book-1",
+      verb: "TAKE THE PAGES",
+      durationMs: 1200,
+      thought: "paper taped under the terminal. her hand.",
+      cues: [
+        { atMs: 2600, sfx: "message-receive", voice: { from: "vasik", text: "Take your time, Ms. Chen. The doors aren't going anywhere." } },
+      ],
+      done: "four ways a program lies. she knew whose program it would be.",
+    },
+    {
+      id: "channel",
+      stake: "five doors stand between us and the city, and they stay sealed until the route program runs clean. someone has opened a channel on terminal 2. answer it.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "ANSWER THE CHANNEL",
+      durationMs: 2600,
+      thought: "one screen still lit. his.",
+      cues: [
+        { atMs: 300, after: "interact", sfx: "keypress-1", voice: { from: "vasik", text: "We haven't been properly introduced, Ms. Chen. I've been reading your code since the cell." } },
+        { atMs: 1600, after: "interact", sfx: "dread-sting", voice: { from: "vasik", text: "Your route compiler. Improved. Four improvements, to be precise." } },
+      ],
+      done: "vasik. he broke it so it still runs.",
+      sfx: "terminal-beep",
+    },
+  ],
+  ending: "relinquish",
+  handoff: "CONTROL → TERMINAL 2",
+};
+
+export const BOSS_04_COMPLETE_LEVEL: AdventureLevel = {
+  id: "boss-04-complete",
+  title: "ROUTE COMPILED",
+  subtitle: "ALL SEGMENTS GREEN",
+  location: "EXIT CORRIDOR · TERMINAL 2",
+  theme: "corridor",
+  map: [
+    "##############################",
+    "#....mT#....#....#....#....#.#",
+    "#......#....#....#....#....#.#",
+    "#......d....d....d....d....dx#",
+    "#......#....#....#....#....#.#",
+    "#c.....#....#....#....#....#.#",
+    "##############################",
+  ],
+  lights: [
+    { x: 6, y: 2, color: "signal", intensity: 5, range: 4 },
+    { x: 3, y: 3, color: "cool", intensity: 3, range: 5 },
+    { x: 10, y: 3, color: "signal", intensity: 2.5, range: 3 },
+    { x: 15, y: 3, color: "signal", intensity: 2.5, range: 3 },
+    { x: 20, y: 3, color: "signal", intensity: 2.5, range: 3 },
+    { x: 25, y: 3, color: "signal", intensity: 2.5, range: 3 },
+  ],
+  ambience: ["dark-drone-2"],
+  guards: [],
+  objectives: [
+    {
+      id: "silence",
+      stake: "the route runs clean, every hop. he's gone quiet on terminal 2. hear what he says.",
+      kind: "interact",
+      target: "terminal-1",
+      verb: "READ THE CHANNEL",
+      durationMs: 5200,
+      thought: "route compiled. four seconds of nothing.",
+      cues: [
+        { atMs: 0, sfx: "handshake-confirm", flash: "signal" },
+        { atMs: 500, after: "interact", sfx: "keypress-1", voice: { from: "vasik", text: "Not luck, then." } },
+        { atMs: 1900, after: "interact", voice: { from: "vasik", text: "You should know the grid outside is mine too. Eleven checkpoints." } },
+        { atMs: 3500, after: "interact", sfx: "dread-sting", voice: { from: "vasik", text: "Bring the same hands. I'll bring a keyboard." } },
+      ],
+      done: "he's not defending anymore. he's challenging.",
+    },
+    {
+      id: "city",
+      stake: "the doors are unbolting one by one down the corridor. walk out toward the city before he changes his mind.",
+      kind: "reach",
+      target: "exit-1",
+      checkpoint: true,
+      thought: "exit corridor unlocked. every segment green.",
+      cues: [
+        { atMs: 200, unlock: ["door-1"], shake: 1 },
+        { atMs: 900, unlock: ["door-2"] },
+        { atMs: 1600, unlock: ["door-3"] },
+        { atMs: 2300, unlock: ["door-4"] },
+        { atMs: 3000, unlock: ["door-5"], flash: "signal" },
+        { atMs: 4200, voice: { from: "reeves", text: "Then the next one is a duel. Rest your fingers." } },
+      ],
+      done: "the city. eleven checkpoints of it.",
+    },
+  ],
+  ending: "exit",
+  endCard: { text: "ACT IV COMPLETE", sub: "NEXT · SCOUT NETWORK" },
+};
+
 export const ALL_LEVELS: AdventureLevel[] = [
   CHAPTER_01_INTRO_LEVEL,
   CHAPTER_01_COMPLETE_LEVEL,
@@ -1535,6 +2136,14 @@ export const ALL_LEVELS: AdventureLevel[] = [
   CHAPTER_09_COMPLETE_LEVEL,
   BOSS_03_INTRO_LEVEL,
   BOSS_03_COMPLETE_LEVEL,
+  CHAPTER_10_INTRO_LEVEL,
+  CHAPTER_10_COMPLETE_LEVEL,
+  CHAPTER_10_2_INTRO_LEVEL,
+  CHAPTER_10_2_COMPLETE_LEVEL,
+  CHAPTER_11_INTRO_LEVEL,
+  CHAPTER_11_COMPLETE_LEVEL,
+  BOSS_04_INTRO_LEVEL,
+  BOSS_04_COMPLETE_LEVEL,
 ];
 
 export function levelById(id: string): AdventureLevel | undefined {

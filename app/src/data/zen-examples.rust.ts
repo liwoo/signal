@@ -1,6 +1,6 @@
 import type { ZenExample } from "./zen-examples";
 
-// Before → after for every Rust zen rule (src/lib/game/zen-rust.ts), Acts I–III.
+// Before → after for every Rust zen rule (src/lib/game/zen-rust.ts), Acts I–IV.
 export const RUST_ZEN_EXAMPLES: Record<string, ZenExample> = {
   rs_brace_same_line: {
     before: 'fn main()\n{\n    println!("Hello World");\n}',
@@ -281,5 +281,131 @@ export const RUST_ZEN_EXAMPLES: Record<string, ZenExample> = {
     before: "match ch.recv_timeout(Duration::from_millis(10)) {",
     after: "match ch.try_recv() {",
     change: "try_recv never waits",
+  },
+  // ── Act IV ──
+  rs_one_statement_per_line: {
+    before: 'fn main() {\n    let n = 1; println!("{}", n);\n}',
+    after: 'fn main() {\n    let n = 1;\n    println!("{}", n);\n}',
+    change: "one statement per line",
+  },
+  rs_data_inside_mutex: {
+    before: "struct SensorLog {\n    lock: Mutex<()>,\n    entries: Vec<String>,\n}",
+    after: "struct SensorLog {\n    entries: Mutex<Vec<String>>,\n}",
+    change: "put the data inside the Mutex",
+  },
+  rs_shared_self: {
+    before: "fn record(&mut self, entry: String) {\n    self.entries.lock().unwrap().push(entry);\n}",
+    after: "fn record(&self, entry: String) {\n    self.entries.lock().unwrap().push(entry);\n}",
+    change: "take &self — the mutex does the changing",
+  },
+  rs_arc_clone_explicit: {
+    before: "let log = log.clone();",
+    after: "let log = Arc::clone(log);",
+    change: "spell the handle copy Arc::clone",
+  },
+  rs_record_not_lock: {
+    before: "handles.push(thread::spawn(move || log.entries.lock().unwrap().push(line)));",
+    after: "handles.push(thread::spawn(move || log.record(line)));",
+    change: "write through record, not the lock",
+  },
+  rs_short_lock: {
+    before: "let entries = self.entries.lock().unwrap();\nlet mut out = entries.clone();\nout.sort();\nout",
+    after: "let mut out = self.entries.lock().unwrap().clone();\nout.sort();\nout",
+    change: "drop the guard before you sort",
+  },
+  rs_snapshot_owned: {
+    before: "fn snapshot(&self) -> MutexGuard<'_, Vec<String>> {\n    self.entries.lock().unwrap()\n}",
+    after: "fn snapshot(&self) -> Vec<String> {\n    let mut out = self.entries.lock().unwrap().clone();\n    out.sort();\n    out\n}",
+    change: "return an owned copy, not the guard",
+  },
+  rs_atomic_counter: {
+    before: "fn pulse(total: &Arc<Mutex<u64>>, sensors: u32, readings: u32) {\n    // ... *total.lock().unwrap() += 1;",
+    after: "fn pulse(total: &Arc<AtomicU64>, sensors: u32, readings: u32) {\n    // ... total.fetch_add(1, Ordering::SeqCst);",
+    change: "an AtomicU64 for a lone counter",
+  },
+  rs_one_atomic_step: {
+    before: "let n = total.load(Ordering::SeqCst);\ntotal.store(n + 1, Ordering::SeqCst);",
+    after: "total.fetch_add(1, Ordering::SeqCst);",
+    change: "fetch_add instead of load then store",
+  },
+  rs_closing_brace_own_line: {
+    before: 'fn main() {\n    println!("Hello World"); }',
+    after: 'fn main() {\n    println!("Hello World");\n}',
+    change: "give the closing brace its own line",
+  },
+  rs_parse_errors_up: {
+    before: "let h = time[0].parse::<u64>().unwrap();",
+    after: "let h = time[0].parse::<u64>().map_err(|e| e.to_string())?;",
+    change: "pass a bad stamp up with ?",
+  },
+  rs_split_once: {
+    before: "let parts: Vec<&str> = s.split(' ').collect();\nlet (date, time) = (parts[0], parts[1]);",
+    after: "let (date, time) = s.split_once(' ').ok_or(\"no space\")?;",
+    change: "split_once for two halves",
+  },
+  rs_checked_sub: {
+    before: "if now.clock >= dead.clock {\n    return \"EXPIRED\".to_string();\n}\nlet left = dead.clock - now.clock;",
+    after: "match dead.clock.checked_sub(now.clock) {\n    Some(left) => { /* format */ }\n    None => \"EXPIRED\".to_string(),\n}",
+    change: "checked_sub says when it's expired",
+  },
+  rs_pad_with_format: {
+    before: "let pad = if m < 10 { \"0\" } else { \"\" };\nformat!(\"{}h{}{}m remaining\", h, pad, m)",
+    after: "format!(\"{}h{:02}m remaining\", h, m)",
+    change: "let {:02} pad the minutes",
+  },
+  rs_reuse_parser: {
+    before: "let parts: Vec<&str> = stamp.split(' ').collect();\n// ...parse the pieces again",
+    after: "if let Ok(t) = parse_ghost_time(stamp) {",
+    change: "call the stamp reader you already wrote",
+  },
+  rs_is_empty: {
+    before: "if events.len() == 0 {",
+    after: "if events.is_empty() {",
+    change: "ask is_empty()",
+  },
+  rs_spaces_not_tabs: {
+    before: 'fn main() {\n\tprintln!("Hello World");\n}',
+    after: 'fn main() {\n    println!("Hello World");\n}',
+    change: "indent with spaces",
+  },
+  rs_no_unwrap_network: {
+    before: "let v = json::from_str(data).unwrap();\nlet address = v[\"address\"].as_str().unwrap().to_string();",
+    after: "let v = json::from_str(data)?;\nlet address = v[\"address\"].as_str().ok_or(\"missing address\")?.to_string();",
+    change: "? and ok_or instead of unwrap",
+  },
+  rs_no_raw_ident: {
+    before: "struct Location {\n    r#type: String,\n    address: String,\n}",
+    after: "struct Location {\n    kind: String,\n    address: String,\n}",
+    change: "rename the field instead of escaping the keyword",
+  },
+  rs_one_location_mapper: {
+    before: "// in parse_location AND again in parse_manifest:\naddress: v[\"address\"].as_str().ok_or(\"missing address\")?.to_string(),",
+    after: "fn location_from(v: &json::Value) -> Result<Location, String> { /* once */ }\n\nlocations.push(location_from(item)?);",
+    change: "map a location in one function",
+  },
+  rs_read_the_flag: {
+    before: "verified: true,",
+    after: "verified: v[\"verified\"].as_bool().ok_or(\"missing verified\")?,",
+    change: "read verified from the json",
+  },
+  rs_status_before_body: {
+    before: "let resp = relay::get(url)?;\nparse_manifest(&resp.text())",
+    after: "let resp = relay::get(url)?;\nif resp.status() != 200 {\n    return Err(format!(\"relay returned {}\", resp.status()));\n}\nparse_manifest(&resp.text())",
+    change: "check the status before the body",
+  },
+  rs_get_question: {
+    before: "let resp = relay::get(url).unwrap();",
+    after: "let resp = relay::get(url)?;",
+    change: "? on the request",
+  },
+  rs_iter_any: {
+    before: "let mut found = false;\nfor d in safe {\n    if loc.address.contains(d) {\n        found = true;\n    }\n}\nif found {\n    return Ok(());\n}",
+    after: "if safe.iter().any(|d| loc.address.contains(d)) {\n    return Ok(());\n}",
+    change: "any() instead of a flag",
+  },
+  rs_debug_quotes: {
+    before: "format!(\"address \\\"{}\\\" is outside safe districts - possible tamper\", loc.address)",
+    after: "format!(\"address {:?} is outside safe districts - possible tamper\", loc.address)",
+    change: "{:?} quotes and escapes for you",
   },
 };

@@ -1,10 +1,10 @@
 // ── Beginner Notes · Python ──
 // Reeves' "PYTHON: A Field Manual" chapters for Acts I and II (and Kira's loose
-// pages for Act III, with Reeves back for boss 3), under the shared
+// pages for Act III, with Reeves back for boss 3 and all of Act IV), under the shared
 // challenge ids. Same shape as the Go notes (beginner-notes.ts) — `blocks` is
 // the book (BookReader), `notesBlocks` is the in-game NOTES quick reference.
 // No `beginnerBlocks` / diagram blocks: those animations are Go-specific.
-// Names and wording agree with data/challenges/python/act-1.ts, boss-01.ts, act-2.ts + act-3.ts.
+// Names and wording agree with data/challenges/python/act-1.ts, boss-01.ts, act-2.ts, act-3.ts + act-4.ts.
 
 import type { BeginnerNotes } from "./beginner-notes";
 
@@ -1999,6 +1999,763 @@ ch.put(view[i:])    # sends a window`,
         type: "code",
         section: 2,
         content: `ch.put(bytes(data[i:]))`,
+      },
+    ],
+  },
+
+  // ══════════════════════════════════════════════════════════════
+  //  Act IV — Reeves' pages again. Act II's chapters (classes, sorting,
+  //  raising your own errors) aren't built yet, so each idea is taught here
+  //  the first time it's used.
+  // ══════════════════════════════════════════════════════════════
+
+  "chapter-10": {
+    title: "CLASSES & LOCKS",
+    subtitle: "ONE LOG, TEN WRITERS",
+    blocks: [
+      // Section 0: scaffold
+      {
+        type: "text",
+        section: 0,
+        content:
+          "reeves' hand, pressed flat behind the sensor junction: ten sensors, one log, and every one of them writing at once. the log is the easy part. keeping it honest is the chapter. first, wake the tap.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `print("Hello World")`,
+      },
+
+      // Section 1: classes
+      {
+        type: "text",
+        section: 1,
+        content:
+          "so far your data has lived in loose names and dicts. a class bundles data with the functions that work on it. the class is the blueprint; calling it builds one real thing from the blueprint, called an instance. each instance carries its own copy of the data.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `class Door:
+    def __init__(self, name):
+        self.name = name
+        self.opened = 0
+
+    def open(self):
+        self.opened += 1
+
+    def report(self):
+        return f"{self.name}: opened {self.opened}"
+
+
+east = Door("east")
+east.open()
+east.open()
+print(east.report())    # east: opened 2`,
+        hotspots: [
+          { text: "class Door:", tip: "the blueprint. by custom, class names start with a capital letter." },
+          { text: "def __init__(self, name):", tip: "runs the moment you build a Door. it sets up that door's own data." },
+          { text: "self.opened = 0", tip: "an attribute: a name that belongs to this one instance." },
+          { text: `east = Door("east")`, tip: "builds an instance. python calls __init__ with self set to the new door." },
+          { text: "east.open()", tip: "a method call. inside open, self is east." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        content:
+          "self is just the first parameter of every method — the instance the method was called on. east.open() runs open with self set to east. two doors built from the same class never share their opened count, because each count lives on its own self.",
+      },
+      {
+        type: "text",
+        section: 1,
+        important: true,
+        content:
+          "set up each instance's data in __init__, on self. a list written straight into the class body, outside any method, is made once and shared by every instance — ten sensor logs writing into the same page.",
+      },
+
+      // Section 2: the race that only exists across an await
+      {
+        type: "text",
+        section: 2,
+        content:
+          "python's event loop runs one task at a time. a task only hands over its turn at an await. so a line with no await in it always finishes before anyone else gets a turn. the danger is a read, an await, then a write that trusts the read.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `async def record(self, entry):
+    page = self.entries              # read the page
+    await asyncio.sleep(0)           # wait for the wire — others run now
+    self.entries = page + [entry]    # write back the page you read`,
+        hotspots: [
+          { text: "page = self.entries", tip: "every task that gets here before the first write reads the same, empty page." },
+          { text: "await asyncio.sleep(0)", tip: "a pause. sleep(0) waits no time at all, but it still hands the turn to the next task." },
+          { text: "self.entries = page + [entry]", tip: "each task writes back its own old page plus one entry. the last one wins." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        content:
+          "run that with ten tasks at once and you get one entry, not ten. nothing crashes. nine writes just vanish. that is the worst kind of bug: the program says it worked.",
+      },
+
+      // Section 3: asyncio.Lock
+      {
+        type: "text",
+        section: 3,
+        content:
+          "a lock is a door that lets one task through at a time. async with self.lock: waits until nobody holds it, takes it, runs the indented block, and gives it back on the way out — even if the block raises. put the whole read, wait and write inside it.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `import asyncio
+
+
+class SensorLog:
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.entries = []
+
+    async def record(self, entry):
+        async with self.lock:
+            page = self.entries
+            await asyncio.sleep(0)
+            self.entries = page + [entry]`,
+        hotspots: [
+          { text: "self.lock = asyncio.Lock()", tip: "each log gets its own lock, next to the data it guards." },
+          { text: "async with self.lock:", tip: "only one task at a time gets inside. the others wait here." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        important: true,
+        content:
+          "the rule: the lock must cover every await that sits between reading shared data and writing it back. a method with no await inside never needs one — nothing can interrupt it.",
+      },
+
+      // Section 4: copies, not the live list
+      {
+        type: "text",
+        section: 4,
+        content:
+          "when someone asks to read the log, give them a copy. sorted(x) builds a brand-new list in order and leaves x alone. x.sort() rearranges x itself and returns None. return self.entries and the caller holds the live list — anything they change, the log changes.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `def snapshot(self):
+    return sorted(self.entries)
+
+
+snap = log.snapshot()
+snap[0] = "sensor 00: TAMPERED"    # changes the copy only`,
+        hotspots: [
+          { text: "return sorted(self.entries)", tip: "a new, ordered list. the log itself never leaves the class." },
+          { text: `snap[0] = "sensor 00: TAMPERED"`, tip: "harmless — snap is a photograph, not a window." },
+        ],
+      },
+
+      // Section 5: counting without a lock
+      {
+        type: "text",
+        section: 5,
+        content:
+          "other languages count across threads with special atomic operations. python's event loop doesn't need them: counter[\"total\"] += 1 has no await inside, so it can't be split. pause after it, never in the middle of it. a dict is used so every task changes the same shared value.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `# safe: one statement, no await inside
+counter["total"] += 1
+await asyncio.sleep(0)
+
+# loses pulses: the await splits the update
+n = counter["total"]
+await asyncio.sleep(0)
+counter["total"] = n + 1`,
+        hotspots: [
+          { text: `counter["total"] += 1`, tip: "read, add and write in one statement nobody can interrupt." },
+          { text: `counter["total"] = n + 1`, tip: "writes back a number every other task read too. pulses vanish." },
+        ],
+      },
+      {
+        type: "text",
+        section: 5,
+        content: "for _ in range(n) loops n times when you don't need the number itself. the underscore is a name that says: unused.",
+      },
+
+      // Section 6: python and go
+      {
+        type: "text",
+        section: 6,
+        content:
+          "in go, goroutines really run at the same time, so even a single += can tear and needs a mutex or an atomic counter. python's tasks take turns, so the only place to be careful is the await. same lesson, different edge: find where other work can slip in, and guard exactly that.",
+      },
+
+      // Section 7: zen recap
+      {
+        type: "text",
+        section: 7,
+        content:
+          "habits for this level. instance data lives in __init__. the lock covers the read, the await and the write. fan out with gather so the lock is really tested. pad with a format spec. hand out sorted copies, never the live list. keep an update whole and put the await after it. and name an unused loop variable _.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "a class bundles data with methods. self is the instance." },
+      {
+        type: "code",
+        section: 0,
+        content: `class SensorLog:
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.entries = []
+
+    def count(self):
+        return len(self.entries)`,
+      },
+      { type: "text", section: 1, content: "the lock covers the read, the await and the write." },
+      {
+        type: "code",
+        section: 1,
+        content: `async with self.lock:
+    page = self.entries
+    await asyncio.sleep(0)
+    self.entries = page + [entry]`,
+      },
+      { type: "text", section: 2, content: "hand out a copy; keep updates whole." },
+      {
+        type: "code",
+        section: 2,
+        content: `return sorted(self.entries)   # new list
+counter["total"] += 1         # no await inside
+await asyncio.sleep(0)        # pause after, not during`,
+      },
+    ],
+  },
+
+  "chapter-10.2": {
+    title: "TIME AS DATA",
+    subtitle: "PARSE IT, ADD TO IT, NEVER TRUST IT",
+    blocks: [
+      // Section 0: scaffold
+      {
+        type: "text",
+        section: 0,
+        content:
+          "taped inside the hub's cable tray, in reeves' hand: the clock on the wall is a display. a display can lie. arithmetic can't. wake the terminal, then do the math yourself.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `print("Hello World")`,
+      },
+
+      // Section 1: datetime and strptime
+      {
+        type: "text",
+        section: 1,
+        content:
+          "a timestamp like 2024-03-15 02:30:00 is just text until you parse it. the datetime module has a class, also called datetime, that holds a real moment. datetime.strptime reads text against a format and gives you one. each % code stands for one piece of the stamp; everything else must match exactly.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `from datetime import datetime
+
+t = datetime.strptime("2024-03-15 02:30:00", "%Y-%m-%d %H:%M:%S")
+print(t.hour, t.minute)    # 2 30`,
+        hotspots: [
+          { text: "from datetime import datetime", tip: "the module and the class share a name. this pulls the class out." },
+          { text: "%Y-%m-%d %H:%M:%S", tip: "%Y year · %m month · %d day · %H hour 00–23 · %M minute · %S second. the dashes, space and colons are literal." },
+          { text: "t.hour", tip: "a real datetime has real fields — year, month, day, hour, minute, second." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        important: true,
+        content:
+          "if the text doesn't fit the format, strptime raises ValueError. don't catch it inside your parser — a function that quietly returns None on bad input hands its caller a trap. raise, and let whoever called you decide what bad input means. you've caught errors before with try and except; this time you're the one refusing.",
+      },
+      {
+        type: "text",
+        section: 1,
+        content:
+          "slicing the stamp by position — s[0:4] for the year — trusts it completely. hand it 15/03/2024 and it reads \"15/0\" as a year and crashes somewhere confusing, or worse, doesn't. strptime checks every piece.",
+      },
+
+      // Section 2: timedelta
+      {
+        type: "text",
+        section: 2,
+        content:
+          "a timedelta is a length of time, not a moment. add one to a datetime and you get a later datetime — rolled over midnight, month ends and leap years for you. subtract two datetimes and you get the timedelta between them.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `from datetime import datetime, timedelta
+
+breach = datetime(2024, 3, 15, 2, 30)
+dead = breach + timedelta(hours=12)      # 2:30 PM the same day
+left = dead - datetime(2024, 3, 15, 9, 0)
+print(left)                              # 5:30:00`,
+        hotspots: [
+          { text: "timedelta(hours=12)", tip: "always name the unit. timedelta(12) means twelve days — its first slot is days." },
+          { text: "dead - datetime(2024, 3, 15, 9, 0)", tip: "moment minus moment is a timedelta." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        content: "a timedelta can be negative once the deadline has passed, so compare before you format: if left <= timedelta(0), it's over.",
+      },
+
+      // Section 3: turning a gap into words
+      {
+        type: "text",
+        section: 3,
+        content:
+          "left.total_seconds() is the whole gap in seconds, as a float. // 60 divides and rounds down, so int(left.total_seconds() // 60) is whole minutes. divmod(total, 60) hands back two numbers at once: the hours, and the minutes left over.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `total = int(left.total_seconds() // 60)    # 330
+hours, minutes = divmod(total, 60)          # 5, 30
+print(f"{hours}h{minutes:02d}m remaining")  # 5h30m remaining`,
+        hotspots: [
+          { text: "// 60", tip: "floor division — 8.5 minutes becomes 8. whole minutes, always rounded down." },
+          { text: "divmod(total, 60)", tip: "quotient and remainder in one call." },
+          { text: "{minutes:02d}", tip: "a format spec: two digits, zero-padded. 2 prints as 02." },
+        ],
+      },
+
+      // Section 4: the log
+      {
+        type: "text",
+        section: 4,
+        content:
+          "to line up a log, parse the first stamp once — that's the start — and measure every other stamp against it. zip(events, times) walks the two lists side by side. collect the lines in a list and glue them together once with \"\".join(lines).",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `start = parse_ghost_time(times[0])
+lines = []
+for event, stamp in zip(events, times):
+    minutes = int((parse_ghost_time(stamp) - start).total_seconds() // 60)
+    lines.append(f"[+{minutes}m] {event}\\n")`,
+        hotspots: [
+          { text: "start = parse_ghost_time(times[0])", tip: "the baseline. an empty log has no times[0] — check for that first." },
+          { text: "zip(events, times)", tip: "each event arrives with its own stamp." },
+        ],
+      },
+
+      // Section 5: python and go
+      {
+        type: "text",
+        section: 5,
+        content:
+          "go describes a layout by writing out one fixed reference moment in the shape you want. python spells each piece with a % code instead. both refuse a stamp that doesn't fit; both do arithmetic on durations, not on hour fields.",
+      },
+
+      // Section 6: zen recap
+      {
+        type: "text",
+        section: 6,
+        content:
+          "habits for this level. import names, never *. parse against a format, don't slice. let bad input raise. add durations instead of editing fields. split with divmod. zip lists that belong together, and join once at the end.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "strptime parses against a format; a bad stamp raises ValueError." },
+      {
+        type: "code",
+        section: 0,
+        content: `datetime.strptime(s, "%Y-%m-%d %H:%M:%S")`,
+      },
+      { type: "text", section: 1, content: "moments plus durations; moment minus moment is a duration." },
+      {
+        type: "code",
+        section: 1,
+        content: `dead = breach + timedelta(hours=hours)
+left = dead - now
+if left <= timedelta(0): ...`,
+      },
+      { type: "text", section: 2, content: "whole minutes, split into hours." },
+      {
+        type: "code",
+        section: 2,
+        content: `total = int(left.total_seconds() // 60)
+hours, minutes = divmod(total, 60)
+f"{hours}h{minutes:02d}m remaining"`,
+      },
+    ],
+  },
+
+  "chapter-11": {
+    title: "DATA FROM THE WIRE",
+    subtitle: "JSON, A RELAY, AND WHAT NOT TO BELIEVE",
+    blocks: [
+      // Section 0: scaffold
+      {
+        type: "text",
+        section: 0,
+        content:
+          "folded into the uplink closet's patch panel: everything that crosses this network passes through his hands first. read it carefully, and check it before you act on it. bring the uplink up.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `print("Hello World")`,
+      },
+
+      // Section 1: json.loads
+      {
+        type: "text",
+        section: 1,
+        content:
+          "json is the text format most systems use to send data. json.loads turns json text into plain python: an object becomes a dict, an array becomes a list, true becomes True, null becomes None. broken text makes it raise json.JSONDecodeError, which is a kind of ValueError.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `import json
+
+d = json.loads('{"type": "backup", "address": "Unit 6, Rell Foundry"}')
+print(d["address"])    # Unit 6, Rell Foundry`,
+        hotspots: [
+          { text: "json.loads(", tip: "loads with an s: load from a string. json.load reads from a file." },
+          { text: `d["address"]`, tip: "a required field: square brackets raise KeyError if it's missing. d.get(\"address\") would quietly give None." },
+        ],
+      },
+
+      // Section 2: dataclasses
+      {
+        type: "text",
+        section: 2,
+        content:
+          "a dict takes any key, typos included. a class with named fields is stricter. writing __init__ by hand for every record is dull, so python offers @dataclass: a decorator — a line starting with @ placed above a class, which adds to it. list the fields with their types and the dataclass writes __init__ for you.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `from dataclasses import dataclass
+
+
+@dataclass
+class Location:
+    type: str
+    address: str
+
+
+loc = Location(type="backup", address="Unit 6, Rell Foundry")
+print(loc.address)`,
+        hotspots: [
+          { text: "@dataclass", tip: "the decorator. it reads the fields below and writes __init__ (and a readable print) for you." },
+          { text: "type: str", tip: "a field with a type annotation. python doesn't enforce it — it documents it." },
+          { text: `Location(type="backup", address="Unit 6, Rell Foundry")`, tip: "named arguments: each value lands in the field you named." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content:
+          "json.loads never fills your classes for you. it only knows dicts and lists. you build each record yourself, naming every field you take from the wire. Location(**d) would let the frame decide — one extra key and it breaks, or worse, lands where you didn't expect.",
+      },
+
+      // Section 3: nesting
+      {
+        type: "text",
+        section: 3,
+        content:
+          "json nests, so your classes nest the same way. a Contact holds a list of Locations; a Manifest holds a Contact. list[Location] says what the list holds. build from the inside out — a comprehension makes one Location per dict.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `@dataclass
+class Contact:
+    name: str
+    locations: list[Location]
+
+
+c = d["contact"]
+locations = [Location(type=x["type"], address=x["address"]) for x in c["locations"]]
+contact = Contact(name=c["name"], locations=locations)`,
+        hotspots: [
+          { text: "locations: list[Location]", tip: "a list of Locations. Location must be defined above, so python knows the name." },
+          { text: `for x in c["locations"]]`, tip: "one Location for every dict in the json array." },
+        ],
+      },
+
+      // Section 4: the relay
+      {
+        type: "text",
+        section: 4,
+        content:
+          "the terminal ships a module called relay, shaped like python's requests library. relay.get(url) sends a request and hands back a response: status_code (200 means fine), text (the body), json() (the body decoded). use it in a with block and the response closes itself on every way out.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `import relay
+
+with relay.get("http://relay.dead-drop/ferryman") as resp:
+    print(resp.status_code)    # 200
+    print(resp.text)`,
+        hotspots: [
+          { text: "with relay.get(", tip: "with closes the response when the block ends — after a return or a raise too." },
+          { text: "resp.status_code", tip: "200 is fine. 503 means the relay is up but has nothing for you." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        important: true,
+        content:
+          "a server that answers 503 still answered. relay.get only raises ConnectionError when nobody answers at all. check the status yourself, and raise when it isn't 200 — raise ConnectionError(f\"relay returned {resp.status_code}\"). you've raised RuntimeError before; any built-in error works, and the message is yours to write.",
+      },
+
+      // Section 5: validate
+      {
+        type: "text",
+        section: 5,
+        content:
+          "a manifest that parses is not a manifest you can trust. check every address against what you know is safe. \"Pier 9\" in address asks whether one string sits inside another. any(...) is true if at least one check passes. a clean address returns; a bad one raises ValueError with the reason.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `def is_safe(address, safe_districts):
+    return any(d in address for d in safe_districts)
+
+
+print(is_safe("14 Kanal Street, Pier 9", ["District 7", "Pier 9"]))    # True`,
+        hotspots: [
+          { text: "d in address", tip: "in between two strings: is this text inside that one?" },
+          { text: "any(", tip: "stops at the first True. no flag variable to keep track of." },
+        ],
+      },
+      {
+        type: "text",
+        section: 5,
+        content: "check against the safe list, never against the one bad district you happen to have seen. the next tamper will use a different one.",
+      },
+
+      // Section 6: python and go
+      {
+        type: "text",
+        section: 6,
+        content:
+          "go tags each struct field with the json key it comes from, and one call fills the whole tree. python decodes to dicts and you map the fields by hand. either way the mapping is the contract: only the fields you named get in.",
+      },
+
+      // Section 7: zen recap
+      {
+        type: "text",
+        section: 7,
+        content:
+          "habits for this level. don't name a variable after a builtin. use d[\"key\"] for required fields. name every field you take from the wire. build lists with a comprehension, and annotate what they hold. close responses with with, and check the status before the body. raise, don't print — and use any() instead of a flag.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "json.loads gives dicts; you build the dataclasses." },
+      {
+        type: "code",
+        section: 0,
+        content: `d = json.loads(data)
+return Location(type=d["type"], address=d["address"])`,
+      },
+      { type: "text", section: 1, content: "a 503 is an answer, not an exception." },
+      {
+        type: "code",
+        section: 1,
+        content: `with relay.get(url) as resp:
+    if resp.status_code != 200:
+        raise ConnectionError(f"relay returned {resp.status_code}")
+    return parse_manifest(resp.text)`,
+      },
+      { type: "text", section: 2, content: "check against the safe list; raise when nothing matches." },
+      {
+        type: "code",
+        section: 2,
+        content: `if not any(d in loc.address for d in safe_districts):
+    raise ValueError(...)`,
+      },
+    ],
+  },
+
+  "boss-04": {
+    title: "CODE THAT COMPILES AND LIES",
+    subtitle: "REEVES · FOUR WAYS TO BREAK A PROGRAM QUIETLY",
+    blocks: [
+      // Section 0: the situation
+      {
+        type: "text",
+        section: 0,
+        content:
+          "my hand. he has your route compiler, and he's improved it — his word. it will load without a single complaint. that tells you nothing. python only checks that code can be read. whether it does what it says is found out when it runs.",
+      },
+      {
+        type: "text",
+        section: 0,
+        important: true,
+        content:
+          "run it, read what it prints, and ask what would have to be true for it to print that. four sabotages, four symptoms. each one below is a pattern to spot, not his program.",
+      },
+
+      // Section 1: None where a dict should be
+      {
+        type: "text",
+        section: 1,
+        content:
+          "symptom: it dies before printing a route. None is python's nothing — not an empty dict, no dict at all. writing a key into it raises TypeError: 'NoneType' object does not support item assignment.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `class Ledger:
+    def __init__(self):
+        self.totals = None    # looks set up. isn't.
+
+
+ledger = Ledger()
+ledger.totals["north"] = 4    # TypeError`,
+        hotspots: [
+          { text: "self.totals = None", tip: "the attribute exists, so nothing complains until someone writes to it." },
+          { text: `ledger.totals["north"] = 4`, tip: "the crash happens here, far from the line that caused it." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        content: "the fix is where it's born, not where it dies: start the attribute as the thing it's meant to be.",
+      },
+
+      // Section 2: the copied counter
+      {
+        type: "text",
+        section: 2,
+        content:
+          "symptom: a counter stays at zero no matter how often it's bumped. a number copied into a local name is a separate number. adding to the copy never touches the attribute.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `def bump(self):
+    count = self.count
+    count += 1    # changes the local. self.count never moves.`,
+        hotspots: [
+          { text: "count = self.count", tip: "copies the value out. from here on, count and self.count are unrelated." },
+          { text: "count += 1", tip: "a perfectly good line, on the wrong name." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        content: "if a method is meant to change the instance, the change has to land on self.",
+      },
+
+      // Section 3: the shared name read too late
+      {
+        type: "text",
+        section: 3,
+        content:
+          "symptom: every result names the same thing — usually the last one. a task created in a loop doesn't run until the loop gives up its turn. if the task reads an outer name the loop keeps reassigning, every task sees whatever that name holds by then.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `current = None
+
+
+async def report(i):
+    await asyncio.sleep(0)
+    print(i, current)    # read after the loop has moved on
+
+
+for i, name in enumerate(["a", "b", "c"]):
+    current = name
+    tasks.append(asyncio.create_task(report(i)))`,
+        hotspots: [
+          { text: "print(i, current)", tip: "current is read when the task finally runs, not when it was created." },
+          { text: "current = name", tip: "by the time any task runs, this has already been set to the last name." },
+          { text: "enumerate(", tip: "walks a list and hands you each item with its position: 0 a, 1 b, 2 c." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content: "a task should be handed what it needs as an argument when it's created — not left to look it up later.",
+      },
+
+      // Section 4: the wait that never happened
+      {
+        type: "text",
+        section: 4,
+        content:
+          "symptom: results come out blank. asyncio.gather on its own only builds the waiting — nothing waits until someone awaits it. the program prints its results before a single task has filled one in.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `asyncio.gather(*tasks)    # builds a wait. nobody waits on it.
+print(results)            # still empty`,
+        hotspots: [
+          { text: "asyncio.gather(*tasks)", tip: "without await in front, this line returns at once." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        content: "you've written this line correctly a dozen times since chapter 8. read his copy as if you hadn't.",
+      },
+
+      // Section 5: how to read hostile code
+      {
+        type: "text",
+        section: 5,
+        important: true,
+        content:
+          "fix one symptom, run again, read again. each fix uncovers the next lie. what is this set to before it's used? does this change land on the thing, or a copy of it? when does this task actually run, and what does it read then? is anyone waiting? — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "crash: None isn't a dict. start it as one." },
+      {
+        type: "code",
+        section: 0,
+        content: `self.totals = None    # TypeError on the first write`,
+      },
+      { type: "text", section: 1, content: "stuck counter: the change landed on a local copy." },
+      {
+        type: "code",
+        section: 1,
+        content: `count = self.count
+count += 1    # self.count never moves`,
+      },
+      { type: "text", section: 2, content: "cloned result: tasks read a shared name after the loop moved it. pass it in." },
+      {
+        type: "code",
+        section: 2,
+        content: `print(i, current)    # read late`,
+      },
+      { type: "text", section: 3, content: "blank results: a gather nobody awaited." },
+      {
+        type: "code",
+        section: 3,
+        content: `asyncio.gather(*tasks)    # needs await`,
       },
     ],
   },

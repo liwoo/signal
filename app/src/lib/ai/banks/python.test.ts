@@ -14,6 +14,10 @@ import { callMayaEngine, callMayaEngineAsync, type StepTestConfig } from "@/lib/
 import { usePyodideInNode } from "@/lib/python/node-backend";
 import { SOLUTIONS } from "@/lib/lang/fixtures";
 import { ACT3_HARDCODED } from "@/lib/lang/act3.fixtures";
+import { PY_ACT4_HARDCODED } from "@/lib/lang/act4.python.fixtures";
+import { chapter10 } from "@/data/challenges/chapter-10";
+import { chapter10_2 } from "@/data/challenges/chapter-10.2";
+import { chapter11 } from "@/data/challenges/chapter-11";
 import { PYTHON_BANKS } from "./python";
 
 const PY = SOLUTIONS.python;
@@ -208,6 +212,84 @@ const MISTAKES: Record<string, [string, RegExp][]> = {
     [PY["chapter-09:timeout"].replace("def sweep(task)", "async def sweep(task)"), /can't be `async def`/],
     [PY["chapter-09:timeout"].replace("    if task.done():\n        return task.result()\n", ""), /task.done\(\)/],
   ],
+  // ── Act IV ──
+  "chapter-10:scaffold": [['print("Hello World"', /line 1/], ['print("hello world")', /capital H/]],
+  "chapter-10:lock": [
+    [PY_ACT4_HARDCODED["chapter-10:lock"]!, /printing the count yourself/],
+    [PY["chapter-10:lock"].replace("    def __init__(self):\n        self.lock = asyncio.Lock()\n        self.entries = []", "    lock = asyncio.Lock()\n    entries = []"), /class body/],
+    [PY["chapter-10:lock"].replace("async with self.lock:", "with self.lock:"), /async with self.lock/],
+    [PY["chapter-10:lock"].replace("async def record", "def record"), /async def record/],
+    [
+      PY["chapter-10:lock"].replace(
+        "        async with self.lock:\n            page = self.entries\n            await asyncio.sleep(0)\n            self.entries = page + [entry]",
+        "        page = self.entries\n        await asyncio.sleep(0)\n        async with self.lock:\n            self.entries = page + [entry]",
+      ),
+      /outside the lock/,
+    ],
+    [PY["chapter-10:lock"].replace("    def count(self):", "    async def count(self):"), /coroutine/],
+    [PY["chapter-10:lock"].replace("import asyncio\n", ""), /import asyncio/],
+  ],
+  "chapter-10:sweep": [
+    [PY_ACT4_HARDCODED["chapter-10:sweep"]!, /holding the lock/],
+    [
+      PY["chapter-10:sweep"].replace(
+        '    await asyncio.gather(*(log.record(f"sensor {i:02d}: clear") for i in range(1, sensors + 1)))',
+        '    for i in range(1, sensors + 1):\n        await log.record(f"sensor {i:02d}: clear")',
+      ),
+      /one after another/,
+    ],
+    [PY["chapter-10:sweep"].replace("    await asyncio.gather", "    asyncio.gather"), /`await` the gather/],
+    [PY["chapter-10:sweep"].replace("{i:02d}", "{i}"), /two digits/],
+  ],
+  "chapter-10:snapshot": [
+    [PY_ACT4_HARDCODED["chapter-10:snapshot"]!, /rearranges the live log/],
+    [PY["chapter-10:snapshot"].replace("return sorted(self.entries)", "return self.entries"), /live list/],
+  ],
+  "chapter-10:pulse": [
+    [PY_ACT4_HARDCODED["chapter-10:pulse"]!, /one statement with no await/],
+    [PY["chapter-10:pulse"].replace("    await asyncio.gather(*(sensor() for _ in range(sensors)))", "    for _ in range(sensors):\n        await sensor()"), /gather/],
+  ],
+  "chapter-10.2:parse": [
+    [PY_ACT4_HARDCODED["chapter-10.2:parse"]!, /by position/],
+    [PY["chapter-10.2:parse"].replace("from datetime import datetime", "import datetime"), /module has no strptime/],
+    [PY["chapter-10.2:parse"].replace('"%Y-%m-%d %H:%M:%S"', '"2006-01-02 15:04:05"'), /% codes/],
+    [
+      PY["chapter-10.2:parse"].replace(
+        '    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")',
+        '    try:\n        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")\n    except ValueError:\n        return None',
+      ),
+      /catching the error yourself/,
+    ],
+  ],
+  "chapter-10.2:deadline": [
+    [PY_ACT4_HARDCODED["chapter-10.2:deadline"]!, /midnight/],
+    [PY["chapter-10.2:deadline"].replace("timedelta(hours=hours)", "timedelta(hours)"), /means days/],
+    [PY["chapter-10.2:deadline"].replace("{minutes:02d}", "{minutes}"), /two digits/],
+  ],
+  "chapter-10.2:log": [
+    [PY_ACT4_HARDCODED["chapter-10.2:log"]!, /empty log/],
+    [PY["chapter-10.2:log"].replace('    if not events:\n        return ""\n', ""), /empty log/],
+  ],
+  "chapter-11:location": [
+    [PY_ACT4_HARDCODED["chapter-11:location"]!, /import json/],
+    [PY["chapter-11:location"].replace("json.loads(data)", "json.load(data)"), /with the s/],
+    [PY["chapter-11:location"].replace("@dataclass\nclass Location", "class Location"), /@dataclass/],
+  ],
+  "chapter-11:manifest": [
+    [PY_ACT4_HARDCODED["chapter-11:manifest"]!, /contact` stays a dict/],
+    [PY["chapter-11:location"], /class Contact/],
+  ],
+  "chapter-11:fetch": [
+    [PY_ACT4_HARDCODED["chapter-11:fetch"]!.replace("    # status_code\n", ""), /503/],
+    [PY["chapter-11:fetch"].replace('raise ConnectionError(f"relay returned {resp.status_code}")', "return None"), /trap/],
+    [PY["chapter-11:fetch"].replace("raise ConnectionError(", "raise ValueError("), /connection problem/],
+    [PY["chapter-11:fetch"].replace("import relay\n", ""), /import relay/],
+  ],
+  "chapter-11:validate": [
+    [PY_ACT4_HARDCODED["chapter-11:validate"]!, /safe list/],
+    [PY["chapter-11:validate"].replace("        raise ValueError(f'address", "        print(f'address"), /raise instead/],
+    [PY["chapter-11:validate"].replace('"{loc.address}"', "{loc.address!r}"), /double quotes/],
+  ],
 };
 
 describe("python banks · offline classic mistakes", () => {
@@ -266,7 +348,7 @@ describe("python banks · online wrong-output feedback", () => {
     usePyodideInNode();
   });
 
-  const steps = [chapter01, chapter02, chapter03, chapter07, chapter08, chapter09].flatMap((c) => realizeChallenge(c, "python").steps);
+  const steps = [chapter01, chapter02, chapter03, chapter07, chapter08, chapter09, chapter10, chapter10_2, chapter11].flatMap((c) => realizeChallenge(c, "python").steps);
   const test = (stepId: string): StepTestConfig => {
     const s = steps.find((x) => x.id === stepId)!;
     return { testHarness: s.testHarness, expectedOutput: s.expectedOutput, requiredCode: s.requiredCode, compileModule: s.compileModule };
@@ -309,6 +391,24 @@ describe("python banks · online wrong-output feedback", () => {
     ["chapter-08:window", ACT3_HARDCODED.python["chapter-08:window"]!, /two power cycles/],
     ["chapter-09:first", ACT3_HARDCODED.python["chapter-09:first"]!, /waited on alpha/],
     ["chapter-09:timeout", PY["chapter-09:timeout"].replace("timeout=timeout_ms / 1000", "timeout=0.2"), /timeout_ms/],
+    // ── Act IV ──
+    ["chapter-10:sweep", PY_ACT4_HARDCODED["chapter-10:sweep"]!, /writes lost/],
+    ["chapter-10:snapshot", PY_ACT4_HARDCODED["chapter-10:snapshot"]!, /tamper reached the log/],
+    ["chapter-10:pulse", PY_ACT4_HARDCODED["chapter-10:pulse"]!, /pulses lost/],
+    [
+      "chapter-10.2:parse",
+      PY["chapter-10.2:parse"].replace(
+        '    return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")',
+        '    try:\n        return datetime.strptime(s, "%Y-%m-%d %H:%M:%S")\n    except ValueError:\n        return None',
+      ),
+      /didn't bounce/,
+    ],
+    ["chapter-10.2:deadline", PY["chapter-10.2:deadline"].replace("timedelta(hours=hours)", "timedelta(hours)"), /days away/],
+    ["chapter-10.2:deadline", PY["chapter-10.2:deadline"].replace("{minutes:02d}", "{minutes}"), /two digits/],
+    ["chapter-10.2:log", PY["chapter-10.2:log"].replace("int((parse_ghost_time(stamp) - start).total_seconds() // 60)", "(parse_ghost_time(stamp) - start).total_seconds() / 60"), /fraction/],
+    ["chapter-11:fetch", PY["chapter-11:fetch"].replace('            raise ConnectionError(f"relay returned {resp.status_code}")', "            return None"), /slipped through/],
+    ["chapter-11:validate", PY["chapter-11:validate"].replace('"{loc.address}"', "{loc.address!r}"), /single quotes/],
+    ["chapter-11:validate", PY_ACT4_HARDCODED["chapter-11:validate"]!.replace('"District 4"', '"District 9"'), /got through/],
   ];
   for (const [stepId, code, reply] of cases) {
     it(`${stepId}: ${code.split("\n").join(" ⏎ ").slice(0, 60)}`, async () => {

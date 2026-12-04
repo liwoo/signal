@@ -1412,6 +1412,475 @@ const defaultOnlyInSweep: ZenRule = {
   suggestion: "use `default:` only in sweep — `select { case msg := <-ch: return msg; default: return \"channel silent\" }` — and keep it out of awaitContact so that one actually waits.",
 };
 
+// ══════════════════════════════════════════════════════════════
+//  Act IV — locks, atomics, time, JSON, HTTP, errors
+// ══════════════════════════════════════════════════════════════
+
+/** Body of a method `func (r T) name(...)`, comments stripped. */
+function methodBodyOf(code: string, name: string): string | null {
+  const src = stripComments(code);
+  const m = new RegExp(`func\\s*\\([^)]*\\)\\s*${name}\\s*\\(`).exec(src);
+  return m ? blockAfter(src, m.index + m[0].length) : null;
+}
+
+/** Body of a func or method by name. */
+function anyBodyOf(code: string, name: string): string | null {
+  return bodyOf(code, name) ?? methodBodyOf(code, name);
+}
+
+/** Struct types with a mutex field: name, field block. */
+function lockedStructs(code: string): Array<{ name: string; body: string }> {
+  const src = stripComments(code);
+  const out: Array<{ name: string; body: string }> = [];
+  const re = /\btype\s+(\w+)\s+struct\s*\{/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) {
+    const body = blockAfter(src, m.index);
+    if (body !== null && /sync\.(RW)?Mutex/.test(body)) out.push({ name: m[1], body });
+  }
+  return out;
+}
+
+/** Methods declared on `type` — whether the receiver is a pointer, and each body. */
+function methodsOn(code: string, type: string): Array<{ pointer: boolean; body: string }> {
+  const src = stripComments(code);
+  const out: Array<{ pointer: boolean; body: string }> = [];
+  const re = new RegExp(`func\\s*\\(\\s*\\w*\\s*(\\*?)\\s*${type}\\s*\\)\\s*\\w+\\s*\\(`, "g");
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) out.push({ pointer: m[1] === "*", body: blockAfter(src, m.index + m[0].length) ?? "" });
+  return out;
+}
+
+/** Fields of a struct body other than the lock (`entries` in `entries []string`). */
+function guardedFields(structBody: string): string[] {
+  return structBody
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/sync\.(RW)?Mutex/.test(l))
+    .flatMap((l) => {
+      const m = /^(\w+(?:\s*,\s*\w+)*)\s+\S/.exec(l);
+      return m ? m[1].split(/\s*,\s*/) : [];
+    });
+}
+
+/** The statement after `pos`: the rest of the line after a `;`, else the next non-blank line. */
+function statementAfter(src: string, pos: number): string {
+  const lineEnd = src.indexOf("\n", pos);
+  const restOfLine = src.slice(pos, lineEnd === -1 ? undefined : lineEnd);
+  const semi = /^\s*;\s*(.+)$/.exec(restOfLine);
+  if (semi) return semi[1].trim();
+  if (lineEnd === -1) return "";
+  return (src.slice(lineEnd + 1).split("\n").find((l) => l.trim() !== "") ?? "").trim();
+}
+
+/** The body of the first `for` loop in `body`. */
+function firstLoopBody(body: string): string | null {
+  const m = /\bfor\b/.exec(body);
+  return m ? blockAfter(body, m.index) : null;
+}
+
+// Ch10: The lock
+const deferUnlock: ZenRule = {
+  id: "defer_unlock",
+  principle: "Lock, then defer Unlock on the next line",
+  isRelevant: (code) => /\.R?Lock\(\)/.test(stripComments(code)),
+  check: (code) => {
+    const src = stripComments(code);
+    const re = /([\w.]+)\.(R?)Lock\(\)/g;
+    let m: RegExpExecArray | null;
+    let seen = 0;
+    while ((m = re.exec(src))) {
+      seen++;
+      const next = statementAfter(src, m.index + m[0].length);
+      const want = new RegExp(`^defer\\s+${m[1].replace(/\./g, "\\.")}\\.${m[2]}Unlock\\(\\)`);
+      if (!want.test(next)) return false;
+    }
+    return seen > 0;
+  },
+  bonusXP: 10,
+  jolt: "...wait. `defer s.mu.Unlock()`, right under the Lock.\n\nthe lock and its release sit side by side, so you can see they match without reading the rest. return early, add a branch next month, even panic — the lock still gets handed back. a forgotten Unlock doesn't crash anything. it just freezes every goroutine that comes after. my advisor: \"a lock you can't see released is a lock you'll leak.\"",
+  suggestion: "use `defer s.mu.Unlock()` on the line straight after `s.mu.Lock()` instead of unlocking at the end — every return path hands the lock back.",
+};
+
+const pointerReceiverMutex: ZenRule = {
+  id: "pointer_receiver_mutex",
+  principle: "a struct with a lock takes pointer receivers",
+  isRelevant: (code) => lockedStructs(code).some((s) => methodsOn(code, s.name).length > 0),
+  check: (code) =>
+    lockedStructs(code).every((s) => methodsOn(code, s.name).every((meth) => meth.pointer)),
+  bonusXP: 10,
+  jolt: "...the fog is lifting.\n\nevery method takes `*SensorLog`. a plain receiver gets a copy of the struct — a copy of the entries, and a copy of the lock. two locks guard nothing, and the record lands in a log nobody will ever read. `go vet` calls it out: passes lock by value. once a type holds a mutex, it lives behind a pointer.",
+  suggestion: "use pointer receivers on every method of a struct that holds a mutex: `func (s *SensorLog) Record(...)` — a value receiver copies the lock and the data.",
+};
+
+const mutexAboveFields: ZenRule = {
+  id: "mutex_above_fields",
+  principle: "the lock sits above what it guards",
+  isRelevant: (code) => lockedStructs(code).length > 0,
+  check: (code) =>
+    lockedStructs(code).every((s) => {
+      const first = s.body.split("\n").map((l) => l.trim()).find((l) => l !== "");
+      return !!first && /sync\.(RW)?Mutex/.test(first);
+    }),
+  bonusXP: 5,
+  jolt: "`mu` first, then the fields it protects. go can't know what a mutex guards — that's a promise you write down by where you put it. anyone reading the struct sees the lock and knows everything under it is off-limits without it.",
+  suggestion: "try moving `mu sync.Mutex` to the top of the struct, directly above the fields it guards — the layout is how readers know what the lock protects.",
+};
+
+// Ch10: Ten writers
+const lockedMethodsOnly: ZenRule = {
+  id: "locked_methods_only",
+  principle: "touch guarded data only through the locked methods",
+  isRelevant: (code) => /func\s+sweep\s*\(/.test(code) && lockedStructs(code).length > 0,
+  check: (code) => {
+    const sweep = bodyOf(code, "sweep") ?? "";
+    if (!/\.Record\(/.test(sweep)) return false;
+    let rest = stripComments(code);
+    for (const s of lockedStructs(code)) {
+      rest = rest.replace(s.body, "");
+      for (const meth of methodsOn(code, s.name)) rest = rest.replace(meth.body, "");
+    }
+    const fields = lockedStructs(code).flatMap((s) => guardedFields(s.body));
+    return fields.every((f) => !new RegExp(`\\.${f}\\b`).test(rest));
+  },
+  bonusXP: 10,
+  jolt: "...wait. sweep never touches `entries`.\n\nevery write goes through Record, and Record holds the lock. the lock lives in one place and the rule enforces itself — there's no second door into the log to forget about. that's why the methods exist: the lock is the method's job, not the caller's.",
+  suggestion: "call `log.Record(...)` from the goroutines instead of reaching into `log.entries` — only the locked methods should touch the guarded fields.",
+};
+
+// Ch10: Snapshot
+const copyUnderLock: ZenRule = {
+  id: "copy_under_lock",
+  principle: "hand out a copy, made while you hold the lock",
+  isRelevant: (code) => /\bSnapshot\s*\(/.test(code) && methodBodyOf(code, "Snapshot") !== null,
+  check: (code) => {
+    const body = methodBodyOf(code, "Snapshot") ?? "";
+    const lock = body.search(/\.R?Lock\(\)/);
+    const copied = body.search(/\bcopy\(|append\(\s*\[\]string\s*(\(nil\)|\{\})\s*,/);
+    return lock !== -1 && copied > lock && !/return\s+\w+\.entries\b/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...the fog is lifting.\n\na fresh slice, filled with `copy` while you hold the lock. reeves gets her own memory — ten goroutines can keep writing the log and her mirror never moves. hand out the live slice and the lock means nothing; the caller reads what you swore you'd guard. kira's encoder bug, the other way round.",
+  suggestion: "use a fresh slice, filled while locked: `out := make([]string, len(s.entries))`, `copy(out, s.entries)`, `return out` — never return `s.entries` itself.",
+};
+
+const sortTheCopy: ZenRule = {
+  id: "sort_the_copy",
+  principle: "reading shouldn't rearrange the shared data",
+  isRelevant: (code) => /sort\.(Strings|Slice)\(/.test(methodBodyOf(code, "Snapshot") ?? ""),
+  check: (code) => {
+    const body = methodBodyOf(code, "Snapshot") ?? "";
+    const arg = /sort\.(?:Strings|Slice)\(\s*([^,)]+)/.exec(body)?.[1] ?? "";
+    return arg !== "" && !/\.entries\b/.test(arg);
+  },
+  bonusXP: 10,
+  jolt: "you sorted the copy, not the log. a read that quietly reorders shared data is a write in disguise — the next caller finds the log in an order they never asked for. ask for the data, get your own copy, do what you like with it.",
+  suggestion: "call `sort.Strings(out)` on your copy instead of `sort.Strings(s.entries)` — reading the log shouldn't rearrange it for everyone else.",
+};
+
+// Ch10: Pulse count
+const atomicCounter: ZenRule = {
+  id: "atomic_counter",
+  principle: "one number, one atomic",
+  isRelevant: (code) => /func\s+pulse\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "pulse") ?? "";
+    return /atomic\.AddInt64\(/.test(body) && !/\*\w+\s*(\+\+|\+=)/.test(body) && !/\.Lock\(\)/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...wait. `atomic.AddInt64`.\n\nread, add, write — one step the cpu won't split. no lock, nobody queues, nothing lost. the decision rule from my lab notebook: a single number gets an atomic, anything with more than one moving part gets a mutex.",
+  suggestion: "use `atomic.AddInt64(total, 1)` instead of `*total++` or a mutex — a single counter is exactly what atomics are for.",
+};
+
+const atomicLoadPair: ZenRule = {
+  id: "atomic_load_pair",
+  principle: "atomic writes, atomic reads",
+  isRelevant: (code) => /atomic\.AddInt64\(/.test(stripComments(code)),
+  check: (code) => {
+    // Scoped per function: a pointer param (`total *int64`) must never be
+    // dereferenced; a local counter whose address is handed out
+    // (`var total int64` + `&total`) must never be read plainly.
+    const src = stripComments(code);
+    const re = /\bfunc\s+(?:\([^)]*\)\s*)?\w+\s*\(([^)]*)\)[^{]*\{/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(src))) {
+      const body = blockAfter(src, m.index + m[0].length - 1) ?? "";
+      for (const p of m[1].matchAll(/(\w+)\s+\*int64\b/g)) {
+        if (new RegExp(`\\*${p[1]}\\b`).test(body)) return false;
+      }
+      for (const v of body.matchAll(/\bvar\s+(\w+)\s+int64\b/g)) {
+        const name = v[1];
+        if (!new RegExp(`&${name}\\b`).test(body)) continue;
+        const plain = body.replace(new RegExp(`&${name}\\b`, "g"), "").replace(new RegExp(`\\bvar\\s+${name}\\b`, "g"), "");
+        if (new RegExp(`\\b${name}\\b`).test(plain)) return false;
+      }
+    }
+    return true;
+  },
+  bonusXP: 5,
+  jolt: "every touch of the counter goes through `atomic`. add with AddInt64, read with LoadInt64. a plain read next to atomic writes is still a race — the read can see half a story. all in, or it doesn't count.",
+  suggestion: "read the counter with `atomic.LoadInt64(&total)` instead of `*total` or a plain `total` — mixing atomic writes with plain reads is still a race.",
+};
+
+// Ch10.2: Parse
+const layoutConstant: ZenRule = {
+  id: "layout_constant",
+  principle: "name the reference layout once",
+  isRelevant: (code) => /time\.Parse\(/.test(stripComments(code)),
+  check: (code) => {
+    const src = stripComments(code);
+    const arg = /time\.Parse\(\s*([A-Za-z_][\w.]*)\s*,/.exec(src)?.[1];
+    if (!arg) return false;
+    if (arg.startsWith("time.")) return true;
+    return new RegExp(`\\bconst\\s+${arg}\\b|\\bconst\\s*\\([^)]*\\b${arg}\\b`).test(src);
+  },
+  bonusXP: 10,
+  jolt: "...fragments coming back.\n\n`const ghostLayout = \"2006-01-02 15:04:05\"`. go's reference moment, written once, with a name. the parser and the formatter can't drift apart, and the next person doesn't have to decode which digits mean what. the time package does it too — `time.DateTime` is this exact layout.",
+  suggestion: "name the layout once: `const ghostLayout = \"2006-01-02 15:04:05\"` and call `time.Parse(ghostLayout, s)` — no magic string in the middle of the call.",
+};
+
+const returnParseError: ZenRule = {
+  id: "return_parse_error",
+  principle: "a parse can fail — hand the error back",
+  isRelevant: (code) => /func\s+parseGhostTime\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "parseGhostTime") ?? "";
+    if (/\breturn\s+time\.Parse\(/.test(body)) return true;
+    return /\w+\s*,\s*err\s*:?=\s*time\.Parse\(/.test(body) && /err\s*!=\s*nil/.test(body) && /return[^\n]*,\s*err\b/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`if err != nil { return time.Time{}, err }`. the zero time and the reason, straight back to the caller. you didn't print it, didn't swallow it with `_`. errors are values — the function that can't decide what to do with one passes it to the function that can.",
+  suggestion: "try checking the error from `time.Parse` and returning it: `if err != nil { return time.Time{}, err }` — don't drop it with `_`.",
+};
+
+// Ch10.2: Deadline
+const durationHours: ZenRule = {
+  id: "duration_hours",
+  principle: "give a bare number its unit",
+  isRelevant: (code) => /func\s+deadline\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "deadline") ?? "";
+    return /time\.Duration\(\s*\w+\s*\)\s*\*\s*time\.Hour|time\.Hour\s*\*\s*time\.Duration\(\s*\w+\s*\)/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`time.Duration(hours) * time.Hour`. the int becomes a Duration, then gets its unit. no 3600, no counting seconds by hand — the expression reads exactly like what it means: this many hours.",
+  suggestion: "use `breach.Add(time.Duration(hours) * time.Hour)` — convert the int, then scale by the unit, instead of counting seconds yourself.",
+};
+
+const durationMath: ZenRule = {
+  id: "duration_math",
+  principle: "let Duration do the arithmetic",
+  isRelevant: (code) => /func\s+timeRemaining\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "timeRemaining") ?? "";
+    return /\.Sub\(/.test(body) && !/\.Unix(Nano|Milli)?\(\)/.test(body) && !/\b3600\b/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "...wait. `dead.Sub(now)`.\n\na time minus a time is a Duration, and a Duration already knows its hours and minutes. no unix seconds, no dividing by 3600 and hoping. the types do the bookkeeping so you can't add a second to an hour by accident.",
+  suggestion: "subtract the times directly: `remaining := dead.Sub(now)` and read `remaining.Hours()` / `remaining.Minutes()` instead of converting to unix seconds.",
+};
+
+const expiredGuardFirst: ZenRule = {
+  id: "expired_guard_first",
+  principle: "handle the edge first, then the normal case",
+  isRelevant: (code) => /func\s+timeRemaining\s*\(/.test(code) && /EXPIRED/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "timeRemaining") ?? "";
+    const expired = body.indexOf("\"EXPIRED\"");
+    const format = body.search(/fmt\.Sprintf\(/);
+    return expired !== -1 && (format === -1 || expired < format) && /return\s+"EXPIRED"/.test(body);
+  },
+  bonusXP: 5,
+  jolt: "the expired case returns first. everything after it can assume there's time left. the happy path runs down the left margin, no else needed — the shape effective go keeps asking for.",
+  suggestion: "try checking expiry first: `if remaining <= 0 { return \"EXPIRED\" }` at the top, then format the time left with no else.",
+};
+
+// Ch10.2: Security log
+const parseBaselineOnce: ZenRule = {
+  id: "parse_baseline_once",
+  principle: "work that doesn't change belongs outside the loop",
+  isRelevant: (code) => /func\s+formatLog\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "formatLog") ?? "";
+    const loop = firstLoopBody(body);
+    if (!loop) return false;
+    return /\w+\s*\[\s*0\s*\]/.test(body.replace(loop, "")) && !/\w+\s*\[\s*0\s*\]/.test(loop);
+  },
+  bonusXP: 10,
+  jolt: "you parsed `times[0]` once, before the loop. the baseline never moves, so it's worked out once and every line measures against the same instant. the loop only does what changes each time round.",
+  suggestion: "try parsing the baseline once, above the loop: `first, _ := parseGhostTime(times[0])` — then each line is `t.Sub(first)`.",
+};
+
+const emptyLogGuard: ZenRule = {
+  id: "empty_log_guard",
+  principle: "guard the empty case up front",
+  isRelevant: (code) => /func\s+formatLog\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "formatLog") ?? "";
+    const guard = body.search(/if\s+len\(\s*\w+\s*\)\s*==\s*0\s*\{\s*return\s+""/);
+    const loop = body.search(/\bfor\b/);
+    return guard !== -1 && (loop === -1 || guard < loop);
+  },
+  bonusXP: 5,
+  jolt: "`if len(events) == 0 { return \"\" }` on the first line. no first time to measure from, so there's nothing to do — say so and leave. the rest of the function never has to wonder whether `times[0]` exists.",
+  suggestion: "add `if len(events) == 0 { return \"\" }` as the first line of formatLog — then `times[0]` is always safe below it.",
+};
+
+// Ch11: Location
+const jsonTagsOnFields: ZenRule = {
+  id: "json_tags_on_fields",
+  principle: "the tag is the contract",
+  isRelevant: (code) => /type\s+Location\s+struct/.test(code),
+  check: (code) => {
+    const m = /type\s+Location\s+struct\s*/.exec(code);
+    const body = m ? blockAfter(code, m.index) : null;
+    if (!body) return false;
+    const fields = body.split("\n").map((l) => l.trim()).filter((l) => /^\w+\s+\S/.test(l));
+    return fields.length > 0 && fields.every((l) => /^[A-Z]\w*\s+[^`]+`json:"[a-z_]+"`/.test(l));
+  },
+  bonusXP: 10,
+  jolt: "...fragments coming back.\n\n``Type string `json:\"type\"` ``. capital field so encoding/json can reach it, lowercase tag so it matches the wire. the tag is the contract with whoever sends the frame — rename the field tomorrow and the json still lands in the right place.",
+  suggestion: "tag every field with its json key: ``Type string `json:\"type\"` `` and ``Address string `json:\"address\"` `` — and keep the field names capitalised so encoding/json can fill them.",
+};
+
+const unmarshalPointer: ZenRule = {
+  id: "unmarshal_pointer",
+  principle: "decode into a pointer",
+  isRelevant: (code) => /json\.Unmarshal\(/.test(stripComments(code)),
+  check: (code) => {
+    const calls = [...stripComments(code).matchAll(/json\.Unmarshal\(\s*[^,]+,\s*([^)]+)\)/g)];
+    return calls.length > 0 && calls.every((c) => c[1].trim().startsWith("&"));
+  },
+  bonusXP: 10,
+  jolt: "`json.Unmarshal(data, &loc)`. the `&` hands over where the struct lives, so the decoder fills the real one. pass it plainly and the decoder gets a copy it can't hand back. `go vet` watches for that one.",
+  suggestion: "use a pointer: `json.Unmarshal(data, &loc)` — without `&` the decoder can't fill your struct.",
+};
+
+const zeroValueOnError: ZenRule = {
+  id: "zero_value_on_error",
+  principle: "on error, return the zero value",
+  isRelevant: (code) => /func\s+parseLocation\s*\(/.test(code) && /err\s*!=\s*nil/.test(bodyOf(code, "parseLocation") ?? ""),
+  check: (code) => /return\s+Location\{\}\s*,\s*err\b/.test(bodyOf(code, "parseLocation") ?? ""),
+  bonusXP: 5,
+  jolt: "`return Location{}, err`. an empty location and the reason. a half-decoded frame never escapes looking like a real one — the caller can't mistake garbage for an address.",
+  suggestion: "on failure return `Location{}, err` instead of the half-filled `loc` — nothing half-decoded should leave the function.",
+};
+
+// Ch11: Manifest
+const namedNestedStructs: ZenRule = {
+  id: "named_nested_structs",
+  principle: "name every level of the tree",
+  isRelevant: (code) => /type\s+Manifest\s+struct/.test(code),
+  check: (code) => {
+    const src = stripComments(code);
+    const body = (name: string) => {
+      const m = new RegExp(`type\\s+${name}\\s+struct\\s*`).exec(src);
+      return m ? blockAfter(src, m.index) ?? "" : "";
+    };
+    return /\bContact\s+Contact\b/.test(body("Manifest")) && /\[\]Location\b/.test(body("Contact"));
+  },
+  bonusXP: 10,
+  jolt: "Manifest holds a Contact, Contact holds `[]Location`. the go types are the same shape as the json, level for level, each with its own name. you can read the struct and know the frame without ever seeing one.",
+  suggestion: "try giving each level its own named type: `type Contact struct { ... Locations []Location }` and `Contact Contact` inside Manifest — not an anonymous struct inline.",
+};
+
+const oneUnmarshal: ZenRule = {
+  id: "one_unmarshal",
+  principle: "one decode fills the whole tree",
+  isRelevant: (code) => /func\s+parseManifest\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "parseManifest") ?? "";
+    return (body.match(/json\.Unmarshal\(/g) ?? []).length === 1 && !/\bfor\b/.test(body);
+  },
+  bonusXP: 5,
+  jolt: "one `json.Unmarshal`, no loops. the decoder walks the nesting for you — objects into structs, arrays into slices. describe the shape, and the library does the walking.",
+  suggestion: "use one `json.Unmarshal(data, &m)` to fill everything — no loop, no second decode for the locations.",
+};
+
+// Ch11: Fetch
+const deferCloseAfterCheck: ZenRule = {
+  id: "defer_close_after_check",
+  principle: "defer Close right after the error check",
+  isRelevant: (code) => /http\.Get\(/.test(stripComments(code)),
+  check: (code) => {
+    const src = stripComments(code);
+    const get = /(\w+)\s*,\s*err\s*:?=\s*http\.Get\(/.exec(src);
+    if (!get) return false;
+    const after = src.slice(get.index);
+    const check = /if\s+err\s*!=\s*nil\s*\{/.exec(after);
+    if (!check) return false;
+    const block = blockAfter(after, check.index);
+    if (block === null) return false;
+    const close = after.indexOf("{", check.index) + block.length + 2;
+    const next = after.slice(close).split("\n").map((l) => l.trim()).find((l) => l !== "") ?? "";
+    return new RegExp(`^defer\\s+${get[1]}\\.Body\\.Close\\(\\)`).test(next);
+  },
+  bonusXP: 15,
+  jolt: "...wait. `defer resp.Body.Close()`, the line after the error check.\n\nnot before it — on an error there's no body, and closing nil crashes. not at the bottom — an early return would leave the connection hanging open. one line, in the one place where you know the body exists and nothing has returned yet. every go http client i ever reviewed got graded on that line.",
+  suggestion: "try putting `defer resp.Body.Close()` on the line right after `if err != nil { ... }` — after the check (resp may be nil) and before any other return.",
+};
+
+const statusConstant: ZenRule = {
+  id: "status_constant",
+  principle: "check the status, by name",
+  isRelevant: (code) => /http\.Get\(/.test(stripComments(code)),
+  check: (code) => /StatusCode\s*(!=|==)\s*http\.Status\w+|http\.Status\w+\s*(!=|==)\s*\w+\.StatusCode/.test(stripComments(code)),
+  bonusXP: 10,
+  jolt: "`resp.StatusCode != http.StatusOK`. http.Get only fails when nobody answers. a relay that answers 503 answered — the error is yours to notice. and `http.StatusOK` says what you mean where `200` only says a number.",
+  suggestion: "try checking the status yourself, by name: `if resp.StatusCode != http.StatusOK { return Manifest{}, fmt.Errorf(...) }` — a 503 is not an error to http.Get.",
+};
+
+const reuseParseManifest: ZenRule = {
+  id: "reuse_parse_manifest",
+  principle: "fetch fetches, parse parses",
+  isRelevant: (code) => /func\s+fetchManifest\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "fetchManifest") ?? "";
+    return /\bparseManifest\(/.test(body) && !/json\.Unmarshal\(/.test(body);
+  },
+  bonusXP: 5,
+  jolt: "fetchManifest hands the bytes to parseManifest. the network part and the decoding part stay separate, so you can test the parser without a relay and swap the relay without touching the parser.",
+  suggestion: "end fetchManifest with `return parseManifest(body)` instead of decoding again — one function per job.",
+};
+
+// Ch11: Validate
+const quoteInErrors: ZenRule = {
+  id: "quote_in_errors",
+  principle: "quote untrusted values in errors",
+  isRelevant: (code) => /fmt\.Errorf\(/.test(bodyOf(code, "validateLocation") ?? ""),
+  check: (code) => /fmt\.Errorf\(\s*"[^"]*%q/.test(bodyOf(code, "validateLocation") ?? ""),
+  bonusXP: 10,
+  jolt: "`%q`. the address prints in quotes, exactly as it crossed the wire — every space, every odd character visible. when the value came from someone hostile, the log shows precisely what they sent, not what it looked like.",
+  suggestion: "use `%q` for the address in the error: `fmt.Errorf(\"address %q is outside safe districts - possible tamper\", loc.Address)` — it quotes the value exactly.",
+};
+
+const returnErrorNotPrint: ZenRule = {
+  id: "return_error_not_print",
+  principle: "return the error, let the caller decide",
+  isRelevant: (code) => /func\s+validateLocation\s*\(/.test(code),
+  check: (code) => {
+    const body = bodyOf(code, "validateLocation") ?? "";
+    return !/fmt\.Print|\blog\.|panic\(/.test(body) && /return\s+nil\b/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "...the fog is lifting.\n\nvalidateLocation never prints. it says nil or it says why, and the caller decides what that means — reject, retry, raise the alarm. errors are values. a check that prints its own verdict can't be reused by anyone who wants to do something else with it.",
+  suggestion: "return the problem instead of printing it: `return fmt.Errorf(...)` for a bad address and `return nil` for a clean one — the caller decides what to do.",
+};
+
+const firstMatchReturns: ZenRule = {
+  id: "first_match_returns",
+  principle: "return on the first match",
+  isRelevant: (code) => /\bfor\b/.test(bodyOf(code, "validateLocation") ?? ""),
+  check: (code) => {
+    const body = bodyOf(code, "validateLocation") ?? "";
+    const loop = firstLoopBody(body);
+    return !!loop && /return\s+nil\b/.test(loop) && !/:=\s*(false|true)\b|\bvar\s+\w+\s+bool\b/.test(body);
+  },
+  bonusXP: 5,
+  jolt: "`return nil` the moment a district matches, and the error waits after the loop. no `found` flag to set and check later. the loop finishing is the answer — nothing matched.",
+  suggestion: "try returning `nil` inside the loop on the first match, with the error after it — no `found := false` flag needed.",
+};
+
 // ── Registry ──
 
 const STEP_ZEN_RULES: Record<string, ZenRule[]> = {
@@ -1443,6 +1912,20 @@ const STEP_ZEN_RULES: Record<string, ZenRule[]> = {
   "chapter-09:hail": [bufferedReplyChannel, returnChannelNow],
   "chapter-09:first": [selectFirstReady, blockingSelect],
   "chapter-09:timeout": [timeoutFromParam, defaultOnlyInSweep],
+  "chapter-10:scaffold": [importForm, packageImportSep, importFuncSep],
+  "chapter-10:lock": [deferUnlock, pointerReceiverMutex, mutexAboveFields],
+  "chapter-10:sweep": [lockedMethodsOnly, wgAddBeforeGo, deferWgDone],
+  "chapter-10:snapshot": [copyUnderLock, sortTheCopy],
+  "chapter-10:pulse": [atomicCounter, atomicLoadPair],
+  "chapter-10.2:scaffold": [importForm, packageImportSep, importFuncSep],
+  "chapter-10.2:parse": [layoutConstant, returnParseError],
+  "chapter-10.2:deadline": [durationHours, durationMath, expiredGuardFirst],
+  "chapter-10.2:log": [parseBaselineOnce, emptyLogGuard],
+  "chapter-11:scaffold": [importForm, packageImportSep, importFuncSep],
+  "chapter-11:location": [jsonTagsOnFields, unmarshalPointer, zeroValueOnError],
+  "chapter-11:manifest": [namedNestedStructs, oneUnmarshal],
+  "chapter-11:fetch": [deferCloseAfterCheck, statusConstant, reuseParseManifest],
+  "chapter-11:validate": [quoteInErrors, returnErrorNotPrint, firstMatchReturns],
 };
 
 // Each language coaches its own idioms under the shared step ids.

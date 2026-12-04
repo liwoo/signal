@@ -28,7 +28,8 @@ export type TileKind =
   | "light"
   | "npc"
   | "lockmaster"
-  | "book";
+  | "book"
+  | "sensor";
 
 /** Map legend. Spaces are void (nothing rendered, not walkable). */
 export const TILE_LEGEND: Record<string, TileKind> = {
@@ -53,6 +54,7 @@ export const TILE_LEGEND: Record<string, TileKind> = {
   "r": "npc",
   "L": "lockmaster",
   "B": "book", // a hidden chapter of the field manual
+  "^": "sensor", // a live pressure plate: blocks walking (Maya steps around it), not sight
 };
 
 /** Kinds the player can walk on. */

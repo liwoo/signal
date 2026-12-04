@@ -12,13 +12,16 @@ import { localizeManualMention } from "@/data/book";
 import { JAVASCRIPT_REALIZATIONS, JAVASCRIPT_BOSS_PHASES } from "./javascript";
 import { PYTHON_REALIZATIONS, PYTHON_BOSS_PHASES } from "./python";
 import { RUST_REALIZATIONS, RUST_BOSS_PHASES } from "./rust";
+import { BOSS_04_REALIZATIONS } from "./boss-04";
 
 export type BossPhaseRealization = Pick<BossPhase, "starterCode"> & Partial<Pick<BossPhase, "brief" | "hint">>;
 
+// Boss 4's duel carries its own per-language programs (boss-04.ts); only its
+// concept names are realized here.
 const REALIZATIONS: Record<Exclude<LanguageId, "go">, Record<string, ChallengeRealization>> = {
-  javascript: JAVASCRIPT_REALIZATIONS,
-  python: PYTHON_REALIZATIONS,
-  rust: RUST_REALIZATIONS,
+  javascript: { ...JAVASCRIPT_REALIZATIONS, "boss-04": BOSS_04_REALIZATIONS.javascript },
+  python: { ...PYTHON_REALIZATIONS, "boss-04": BOSS_04_REALIZATIONS.python },
+  rust: { ...RUST_REALIZATIONS, "boss-04": BOSS_04_REALIZATIONS.rust },
 };
 
 const BOSS_PHASES: Record<Exclude<LanguageId, "go">, Record<string, Record<string, BossPhaseRealization>>> = {

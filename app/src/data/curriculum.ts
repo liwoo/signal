@@ -6,6 +6,9 @@ import { chapter04_2 } from "./challenges/chapter-04.2";
 import { chapter07 } from "./challenges/chapter-07";
 import { chapter08 } from "./challenges/chapter-08";
 import { chapter09 } from "./challenges/chapter-09";
+import { chapter10 } from "./challenges/chapter-10";
+import { chapter10_2 } from "./challenges/chapter-10.2";
+import { chapter11 } from "./challenges/chapter-11";
 import { boss01 } from "./challenges/boss-01";
 import { isChallengeAvailable, realizeChallenge } from "./challenges/realizations";
 import type { Challenge, LanguageId } from "@/types/game";
@@ -72,9 +75,10 @@ const RAW_ACTS: CurriculumAct[] = [
     act: "IV",
     name: "THE BREACH",
     chapters: [
-      { key: "ch10", title: "SENSOR SWEEP", concepts: ["Mutexes", "Atomics"] },
-      { key: "ch11", title: "CONTACT RETRIEVAL", concepts: ["HTTP Client", "JSON"] },
-      { key: "boss4", title: "VASIK · TERMINAL 2", concepts: [], isBoss: true },
+      { key: "ch10", title: chapter10.title, concepts: chapter10.concepts, chapterId: chapter10.id },
+      { key: "ch10_2", title: chapter10_2.title, concepts: chapter10_2.concepts, chapterId: chapter10_2.id },
+      { key: "ch11", title: chapter11.title, concepts: chapter11.concepts, chapterId: chapter11.id },
+      { key: "boss4", title: "VASIK · TERMINAL 2", concepts: [], chapterId: "boss-04", isBoss: true },
     ],
   },
   {
@@ -148,7 +152,7 @@ function dedupe(rawActs: CurriculumAct[]): CurriculumAct[] {
 export const CURRICULUM_ACTS: CurriculumAct[] = dedupe(RAW_ACTS);
 
 const BUILT: Record<string, Challenge> = Object.fromEntries(
-  [chapter01, chapter02, chapter03, boss01, chapter04, chapter04_2, chapter07, chapter08, chapter09].map((c) => [c.id, c]),
+  [chapter01, chapter02, chapter03, boss01, chapter04, chapter04_2, chapter07, chapter08, chapter09, chapter10, chapter10_2, chapter11].map((c) => [c.id, c]),
 );
 
 /**

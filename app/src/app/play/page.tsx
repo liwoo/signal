@@ -12,6 +12,11 @@ import { chapter07, chapter07Twist } from "@/data/challenges/chapter-07";
 import { chapter08, chapter08Twist } from "@/data/challenges/chapter-08";
 import { chapter09, chapter09Twist } from "@/data/challenges/chapter-09";
 import { boss03 } from "@/data/challenges/boss-03";
+import { chapter10, chapter10Twist } from "@/data/challenges/chapter-10";
+import { chapter10_2, chapter10_2Twist } from "@/data/challenges/chapter-10.2";
+import { chapter11, chapter11Twist } from "@/data/challenges/chapter-11";
+import { boss04 } from "@/data/challenges/boss-04";
+import { applyStoryBranch } from "@/lib/game/branch";
 import { calculateLevel } from "@/lib/game/xp";
 import { useGame } from "@/hooks/useGame";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -64,6 +69,14 @@ import {
   CHAPTER_09_COMPLETE_LEVEL,
   BOSS_03_INTRO_LEVEL,
   BOSS_03_COMPLETE_LEVEL,
+  CHAPTER_10_INTRO_LEVEL,
+  CHAPTER_10_COMPLETE_LEVEL,
+  CHAPTER_10_2_INTRO_LEVEL,
+  CHAPTER_10_2_COMPLETE_LEVEL,
+  CHAPTER_11_INTRO_LEVEL,
+  CHAPTER_11_COMPLETE_LEVEL,
+  BOSS_04_INTRO_LEVEL,
+  BOSS_04_COMPLETE_LEVEL,
 } from "@/lib/adventure/levels";
 import {
   PROLOGUE_SCENES,
@@ -87,6 +100,14 @@ import {
   CHAPTER_09_COMPLETE_SCENES,
   BOSS_03_INTRO_SCENES,
   BOSS_03_COMPLETE_SCENES,
+  CHAPTER_10_INTRO_SCENES,
+  CHAPTER_10_COMPLETE_SCENES,
+  CHAPTER_10_2_INTRO_SCENES,
+  CHAPTER_10_2_COMPLETE_SCENES,
+  CHAPTER_11_INTRO_SCENES,
+  CHAPTER_11_COMPLETE_SCENES,
+  BOSS_04_INTRO_SCENES,
+  BOSS_04_COMPLETE_SCENES,
 } from "@/lib/sprites/scenes";
 import type { SceneType } from "@/lib/sprites/scene-painter";
 import type { CharAnimation } from "@/lib/sprites/character-painter";
@@ -116,7 +137,7 @@ import {
   resumeFor,
   type ProgressSave,
 } from "@/lib/game/progress";
-import type { Challenge, LanguageId, Pace, PlayerSettings, PriorLanguage, BossFightConfig } from "@/types/game";
+import type { Challenge, LanguageId, Pace, PlayerSettings, PriorLanguage, BossFightConfig, StoryBranch } from "@/types/game";
 import type { SceneDefinition } from "@/lib/sprites/scenes";
 import {
   trackChapterStart,
@@ -171,6 +192,8 @@ const [BossFight3D, preloadBossFight3D] = splitStage(
   () => import("@/components/boss/BossFight3D").then((m) => m.BossFight3D), StageLoading);
 const [AllegianceBoss] = splitStage(
   () => import("@/components/boss/allegiance/AllegianceBoss").then((m) => m.AllegianceBoss), StageLoading);
+const [DebugDuelBoss] = splitStage(
+  () => import("@/components/boss/duel/DebugDuelBoss").then((m) => m.DebugDuelBoss), StageLoading);
 const [BossArena, preloadBossArena] = splitStage(
   () => import("@/components/boss/BossArena").then((m) => m.BossArena), StageLoading);
 // Decorative / inline: nothing while loading.
@@ -201,6 +224,9 @@ const CAM_FEED_CONFIG: Record<string, { scene: SceneType; animation: CharAnimati
   "chapter-07": { scene: "server", animation: "hack", rushAnimation: "hack" },
   "chapter-08": { scene: "server", animation: "hack", rushAnimation: "hack" },
   "chapter-09": { scene: "server", animation: "hack", rushAnimation: "hack" },
+  "chapter-10": { scene: "corridor", animation: "hack", rushAnimation: "hack" },
+  "chapter-10.2": { scene: "server", animation: "hack", rushAnimation: "hack" },
+  "chapter-11": { scene: "server", animation: "hack", rushAnimation: "hack" },
 };
 
 const DEFAULT_CAM = { scene: "cell" as SceneType, animation: "hack" as CharAnimation, rushAnimation: "walk-right" as CharAnimation };
@@ -234,6 +260,8 @@ interface ChapterConfig {
   bossLevel?: AdventureLevelDef;
   /** The judgment boss (Kira): study, verdict, redemption — no hearts, no game over. */
   allegiance?: boolean;
+  /** The debugging duel (Vasik T2): fix his sabotaged program against a sealing clock. */
+  duel?: boolean;
 }
 
 const CHAPTERS: ChapterConfig[] = [
@@ -470,6 +498,92 @@ const CHAPTERS: ChapterConfig[] = [
     ],
     ctaLabel: "OPEN HER CODE",
   },
+  {
+    challenge: chapter10,
+    twist: chapter10Twist,
+    introScenes: CHAPTER_10_INTRO_SCENES,
+    completeScenes: CHAPTER_10_COMPLETE_SCENES,
+    introLevel: CHAPTER_10_INTRO_LEVEL,
+    completeLevel: CHAPTER_10_COMPLETE_LEVEL,
+    introTitle: "CHAPTER 10",
+    introSubtitle: "SENSOR SWEEP",
+    completeTitle: "CHAPTER 10 COMPLETE",
+    completeSubtitle: "MIRROR STABLE",
+    tagline: "▸ ACT IV · EXIT CORRIDOR · SENSOR GRID",
+    storyLines: [
+      "ten pressure sensors line the only way out, all writing into one log at once. a torn copy shows an empty corridor that isn't.",
+      "mutexes. atomics. one writer at a time — and not one reading lost.",
+    ],
+    storyLinesByLanguage: {
+      python: [
+        "ten pressure sensors line the only way out, all writing into one log at once. a torn copy shows an empty corridor that isn't.",
+        "asyncio locks. the await in the middle. one writer at a time — and not one reading lost.",
+      ],
+      javascript: [
+        "ten pressure sensors line the only way out, all writing into one log at once. a torn copy shows an empty corridor that isn't.",
+        "a lock built from promises. atomics. one writer at a time — and not one reading lost.",
+      ],
+      rust: [
+        "ten pressure sensors line the only way out, all writing into one log at once. a torn copy shows an empty corridor that isn't.",
+        "mutex. arc. atomics. one writer at a time — and not one reading lost.",
+      ],
+    },
+    ctaLabel: "START CHAPTER",
+  },
+  {
+    challenge: chapter10_2,
+    twist: chapter10_2Twist,
+    introScenes: CHAPTER_10_2_INTRO_SCENES,
+    completeScenes: CHAPTER_10_2_COMPLETE_SCENES,
+    introLevel: CHAPTER_10_2_INTRO_LEVEL,
+    completeLevel: CHAPTER_10_2_COMPLETE_LEVEL,
+    introTitle: "CHAPTER 10.2",
+    introSubtitle: "COUNTDOWN CLOCK",
+    completeTitle: "CHAPTER 10.2 COMPLETE",
+    completeSubtitle: "THREE STOLEN HOURS",
+    tagline: "▸ ACT IV · EXIT CORRIDOR · SECURITY HUB",
+    storyLines: [
+      "the grid logged a sweep team forty minutes from now. ghost's clock can't be trusted — maya does the math herself.",
+      "parse every timestamp. add, subtract, count down. trust arithmetic, not displays.",
+    ],
+    ctaLabel: "START CHAPTER",
+  },
+  {
+    challenge: chapter11,
+    twist: chapter11Twist,
+    introScenes: CHAPTER_11_INTRO_SCENES,
+    completeScenes: CHAPTER_11_COMPLETE_SCENES,
+    introLevel: CHAPTER_11_INTRO_LEVEL,
+    completeLevel: CHAPTER_11_COMPLETE_LEVEL,
+    introTitle: "CHAPTER 11",
+    introSubtitle: "CONTACT RETRIEVAL",
+    completeTitle: "CHAPTER 11 COMPLETE",
+    completeSubtitle: "THE ADDRESS WAS REWRITTEN",
+    tagline: "▸ ACT IV · EXIT CORRIDOR · UPLINK CLOSET",
+    storyLines: [
+      "the safe house left its addresses on a dead-drop relay. vasik owns the network they cross.",
+      "fetch it. decode it. check every address before you walk toward it.",
+    ],
+    ctaLabel: "START CHAPTER",
+  },
+  {
+    challenge: boss04,
+    duel: true,
+    introScenes: BOSS_04_INTRO_SCENES,
+    completeScenes: BOSS_04_COMPLETE_SCENES,
+    introLevel: BOSS_04_INTRO_LEVEL,
+    completeLevel: BOSS_04_COMPLETE_LEVEL,
+    introTitle: "ACT IV BOSS",
+    introSubtitle: "VASIK · TERMINAL 2",
+    completeTitle: "ROUTE COMPILED",
+    completeSubtitle: "THE CORRIDOR OPENS",
+    tagline: "▸ EXIT CORRIDOR · VASIK'S DIRECT CHANNEL",
+    storyLines: [
+      "every screen in the corridor goes black. vasik has maya's route compiler — and four sabotages stitched into it.",
+      "it compiles. it lies. find all four before he seals the doors.",
+    ],
+    ctaLabel: "OPEN HIS CODE",
+  },
 ];
 
 export default function PlayPage() {
@@ -477,10 +591,11 @@ export default function PlayPage() {
 }
 
 /** The chapters playable in a language, each realized in it (Act I and the built Act II ship in every language). */
-function chaptersFor(language: LanguageId): ChapterConfig[] {
+function chaptersFor(language: LanguageId, branch: StoryBranch = null): ChapterConfig[] {
   return CHAPTERS.filter((c) => isChallengeAvailable(c.challenge.id, language)).map((c) => ({
     ...c,
-    challenge: realizeChallenge(c.challenge, language),
+    // Act IV on: Kira's verdict retunes the clock and picks who's on the channel.
+    challenge: applyStoryBranch(realizeChallenge(c.challenge, language), branch),
     introLevel: realizeAdventureLevel(c.introLevel, language),
     completeLevel: realizeAdventureLevel(c.completeLevel, language),
     bossLevel: c.bossLevel ? realizeBossLevel(c.bossLevel, language) : undefined,
@@ -519,7 +634,8 @@ function GameRouter() {
   const [persisted, setPersisted] = useState<PersistedState | null>(null);
   const [chapterIndex, setChapterIndex] = useState(0);
   const language: LanguageId = persisted?.settings.language ?? "go";
-  const chapters = useMemo(() => chaptersFor(language), [language]);
+  const storyBranch = persisted ? progressFor(persisted.progress, language).storyBranch : null;
+  const chapters = useMemo(() => chaptersFor(language, storyBranch), [language, storyBranch]);
   const [isMobile, setIsMobile] = useState(false);
   const [mobileChecked, setMobileChecked] = useState(false);
   // The first-session screens (hook → what you know → pace). Held here, above
@@ -750,6 +866,7 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
   const [forceBeginner, setForceBeginner] = useState(false);
   const [showBossArena, setShowBossArena] = useState(false);
   const [showAllegiance, setShowAllegiance] = useState(false);
+  const [showDuel, setShowDuel] = useState(false);
   const [bossVictory, setBossVictory] = useState(false);
   // The full level brief, opened on demand from the objective bar. Closes itself
   // on step change so it never lingers over a new task.
@@ -860,6 +977,8 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
       setShowBeginner(true);
     } else if (config.allegiance) {
       setShowAllegiance(true);
+    } else if (config.duel) {
+      setShowDuel(true);
     } else if (config.bossFightConfig) {
       requestAnimationFrame(() => setShowBossArena(true));
     } else {
@@ -917,7 +1036,7 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
     beginStory();
   };
 
-  if (state.phase === "intro" && !showPrologue && !showCinematic && !showWarmup && !showBeginner && !showBossArena && !showAllegiance) {
+  if (state.phase === "intro" && !showPrologue && !showCinematic && !showWarmup && !showBeginner && !showBossArena && !showAllegiance && !showDuel) {
     return <IntroScreen
       config={config}
       language={language}
@@ -1025,6 +1144,8 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
           trackBeginnerComplete(challenge.id, 0);
           if (config.allegiance) {
             setShowAllegiance(true);
+          } else if (config.duel) {
+            setShowDuel(true);
           } else if (config.bossFightConfig) {
             setShowBossArena(true);
           } else {
@@ -1060,6 +1181,35 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
           setBossVictory(true);
           trackBossVictory(challenge.id, result.tally.total, 0);
           recordActivity({ kind: "chapter_complete", language, chapterId: challenge.id, data: { verdict: result.verdict ?? "none", outcome: result.outcome } });
+        }}
+      />
+    );
+  }
+
+  // ── Boss 4: the debugging duel (Vasik T2) — doors and a clock, no hearts ──
+  if (showDuel && config.duel) {
+    return (
+      <DebugDuelBoss
+        language={language}
+        compact={isMobile}
+        soundEnabled={settings.soundEnabled}
+        loopsEnabled={musicOn}
+        vimEnabled={settings.vimModeEnabled}
+        study={pace === "study"}
+        onFinish={(result) => {
+          const xp = initialState.xp + result.tally.total;
+          onSave({
+            xp,
+            level: calculateLevel(xp),
+            hearts: initialState.hearts,
+            library: initialState.library,
+            completedChapter: challenge.chapter,
+            aiTokensEarned: result.tally.tokens,
+          });
+          setShowDuel(false);
+          setBossVictory(true);
+          trackBossVictory(challenge.id, result.tally.total, 0);
+          recordActivity({ kind: "chapter_complete", language, chapterId: challenge.id, data: { seconds: Math.round(result.seconds) } });
         }}
       />
     );
