@@ -50,6 +50,10 @@
    The world itself (canvas sprites, scenes, Maya) stays green on purpose. */
 :root {
   --signal-rgb: 110, 255, 160;
+  /* Maya's world stays green in every language — used by world-side overlays
+     like the transmit cam. (Here, not in @theme: Tailwind drops theme vars no
+     utility class uses.) */
+  --color-world: #6effa0;
 }
 
 [data-lang="python"] {
@@ -589,6 +593,40 @@ textarea {
 }
 @media (prefers-reduced-motion: reduce) {
   .time-danger-shake { animation: none; }
+}
+
+/* ── Game feel (mobile): tiles, chips, the slide bolt, error glitch ──
+   See spec/infrastructure/mobile-game-feel.md. */
+.arrange-tile { transition: transform .12s; animation: arrange-pop .2s cubic-bezier(.2,1.6,.4,1); }
+.arrange-tile:active { transform: scale(.96); }
+@keyframes arrange-pop { 0% { transform: scale(.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.code-chip:active { transform: scale(.92); }
+@keyframes slide-nudge {
+  0%, 100% { margin-left: 0; }
+  30% { margin-left: 22px; }
+  55% { margin-left: 4px; }
+  75% { margin-left: 12px; }
+}
+.slide-nudge { animation: slide-nudge .55s ease-out; }
+/* A rejected transmit: the editor takes a hit — a sideways jolt and a red scan. */
+@keyframes editor-glitch {
+  0%, 100% { transform: translateX(0); filter: none; }
+  15% { transform: translateX(-6px); filter: hue-rotate(-40deg) saturate(1.6); }
+  30% { transform: translateX(5px); }
+  45% { transform: translateX(-3px); filter: none; }
+  60% { transform: translateX(2px); }
+}
+.editor-glitch { animation: editor-glitch .42s ease-out; }
+/* Transmit cam: keys and gauges light as the program's output plays back. */
+@keyframes cam-key-on { 0% { transform: scale(.7); opacity: .2; } 60% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+.cam-key-on { animation: cam-key-on .26s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes cam-pin-drop { 0% { transform: translateY(-70px); opacity: 0; } 70% { transform: translateY(4px); opacity: 1; } 100% { transform: translateY(0); } }
+.cam-pin-drop { animation: cam-pin-drop .55s cubic-bezier(.3,1.4,.5,1) both; }
+@keyframes cam-type { from { width: 0; } }
+@keyframes cam-in { 0% { opacity: 0; transform: scale(.94); } 100% { opacity: 1; transform: scale(1); } }
+.cam-in { animation: cam-in .22s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .arrange-tile, .slide-nudge, .editor-glitch, .cam-key-on, .cam-pin-drop, .cam-in { animation: none; }
 }
 
 /* ── The field manual (BookReader / BookCover) ──

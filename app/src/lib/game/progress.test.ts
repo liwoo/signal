@@ -132,3 +132,17 @@ describe("completedChapterIdsFor", () => {
     expect(completedChapterIdsFor(CHAPTERS, { ...fresh, completedChapters: [1, 2, 3, 4] })).toHaveLength(4);
   });
 });
+
+describe("step stars in progress saves", () => {
+  it("keeps the best stars per step alongside any other save", async () => {
+    const { applyProgressSave } = await import("./progress");
+    const { DEFAULT_PLAYER_PROGRESS } = await import("@/lib/storage/persistence");
+    let p = applyProgressSave(DEFAULT_PLAYER_PROGRESS, { chapterId: "chapter-01", checkpoint: { stepIndex: 1, code: "x" }, stars: { stepId: "chapter-01:scaffold", stars: 2 } });
+    expect(p.stepStars).toEqual({ "chapter-01:scaffold": 2 });
+    expect(p.resume?.stepIndex).toBe(1);
+    p = applyProgressSave(p, { completedChapter: 1, stars: { stepId: "chapter-01:location", stars: 3 } });
+    expect(p.stepStars).toEqual({ "chapter-01:scaffold": 2, "chapter-01:location": 3 });
+    const same = applyProgressSave(p, { stars: { stepId: "chapter-01:location", stars: 1 } });
+    expect(same).toBe(p);
+  });
+});

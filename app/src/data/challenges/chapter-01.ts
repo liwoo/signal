@@ -11,6 +11,29 @@ export const chapter01: Challenge = {
     // ── Step 1: Scaffold ──
     {
       id: "chapter-01:scaffold",
+      chips: [
+        "package main",
+        "import \"fmt\"",
+        "func main() {\n    |\n}",
+        "fmt.Println(|)",
+        "\"Hello World\"",
+      ],
+      consequence: { kind: "signal", caption: "MAYA'S TERMINAL · LINK UP" },
+      arrange: {
+        unit: "line",
+        pieces: [
+          "package main",
+          "",
+          "import \"fmt\"",
+          "",
+          "func main() {",
+          "\tfmt.Println(\"Hello World\")",
+          "}",
+        ],
+        decoys: [
+          "import fmt",
+        ],
+      },
       title: "HELLO WORLD",
       ask: "Print Hello World",
       stake:
@@ -80,6 +103,17 @@ export const chapter01: Challenge = {
     // ── Step 2: Print Location ──
     {
       id: "chapter-01:location",
+      chips: [
+        "import (\n    |\n)",
+        "\"terminal/cellblock\"",
+        "cellblock.Cell",
+        "cellblock.Sublevel",
+        "fmt.Printf(|)",
+        "%s",
+        "%d",
+        "\\n",
+      ],
+      consequence: { kind: "locate", caption: "FOUND HER · CELL PINNED" },
       title: "TRANSMIT",
       ask: "Print Maya's cell and sublevel",
       stake:

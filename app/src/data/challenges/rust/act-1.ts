@@ -20,6 +20,21 @@ export const RS_CHAPTER_01: ChallengeRealization = {
   concepts: ["fn main()", "println!", "Strings", "mod", "Constants", "Format strings"],
   steps: {
     "chapter-01:scaffold": {
+      chips: [
+        "fn main() {\n    |\n}",
+        "println!(\"|\");",
+      ],
+      arrange: {
+        unit: "line",
+        pieces: [
+          "fn main() {",
+          "    println!(\"Hello World\");",
+          "}",
+        ],
+        decoys: [
+          "fn main {",
+        ],
+      },
       brief: "Make the program print `Hello World`.",
       expectedBehavior: "Hello World",
       expectedOutput: "Hello World",
@@ -47,6 +62,13 @@ export const RS_CHAPTER_01: ChallengeRealization = {
       ],
     },
     "chapter-01:location": {
+      chips: [
+        "mod cellblock;",
+        "cellblock::CELL",
+        "cellblock::SUBLEVEL",
+        "{}",
+        "println!(\"|\");",
+      ],
       brief: "Declare `mod cellblock;` and print its `CELL` and `SUBLEVEL` as: CELL B-09 - SUBLEVEL 3",
       expectedBehavior: "CELL B-09 - SUBLEVEL 3",
       expectedOutput: "CELL B-09 - SUBLEVEL 3",
@@ -95,6 +117,10 @@ export const RS_CHAPTER_02: ChallengeRealization = {
   concepts: ["for loops", "Ranges", "if / else if / else", "match"],
   steps: {
     "chapter-02:scaffold": {
+      chips: [
+        "fn main() {\n    |\n}",
+        "println!(\"|\");",
+      ],
       brief:
         "the keypad is wired to a rust program. get it live by printing `Hello World` — `fn main` and one `println!`. the keypad won't respond until the terminal's live.",
       expectedBehavior: "Hello World",
@@ -113,6 +139,13 @@ export const RS_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:loop": {
+      chips: [
+        "for |",
+        " in ",
+        "1..=10",
+        "{\n    |\n}",
+        "println!(\"{}\", |);",
+      ],
       brief:
         "the keypad cycles codes 1-10. write a for loop that prints each number on its own line. just the numbers — nothing else.\n\nexpected output:\n1\n2\n3\n...\n10",
       expectedBehavior: "loop-1-to-10",
@@ -142,6 +175,16 @@ export const RS_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:classify": {
+      chips: [
+        "if |",
+        "} else if |",
+        "} else {",
+        "<=",
+        "\"DENY\"",
+        "\"WARN\"",
+        "\"GRANT\"",
+        "\"OVERRIDE\"",
+      ],
       brief:
         "now modify your loop to classify each code. print the number followed by its access level — separated by a space.\n\n1-3 → DENY\n4-6 → WARN\n7-9 → GRANT\n10 → OVERRIDE\n\nexact output:\n1 DENY\n2 DENY\n...\n10 OVERRIDE",
       expectedBehavior: CLASSIFY_OUTPUT,
@@ -171,6 +214,16 @@ export const RS_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:rewrite": {
+      chips: [
+        "match i {\n|\n}",
+        "1..=3 => ",
+        "=> ",
+        "_ => ",
+        "\"DENY\"",
+        "\"WARN\"",
+        "\"GRANT\"",
+        "\"OVERRIDE\"",
+      ],
       brief:
         "redundancy protocol. your classification carries over — rebuild it as a `match` on `i`. one arm per range: `1..=3 => \"DENY\"`, and `_` catches the rest. same output. +2:00 on the clock.",
       expectedBehavior: CLASSIFY_OUTPUT,
@@ -206,6 +259,9 @@ export const RS_CHAPTER_03: ChallengeRealization = {
   concepts: ["Functions", "Slices (&[i32])", "Returning tuples", "Destructuring"],
   steps: {
     "chapter-03:scaffold": {
+      chips: [
+        "fn main() {\n    |\n}",
+      ],
       brief:
         "the ventilation shaft runs on rust. get the junction panel live by printing `Hello World`. the panel won't initialize until the terminal's live.",
       expectedBehavior: "Hello World",
@@ -224,6 +280,15 @@ export const RS_CHAPTER_03: ChallengeRealization = {
       ],
     },
     "chapter-03:sumfunc": {
+      chips: [
+        "fn |() -> i32 {\n}",
+        "sum_codes",
+        "codes: &[i32]",
+        "let mut ",
+        "+=",
+        "for |",
+        " in ",
+      ],
       brief:
         "each shaft junction needs computed codes. write a function `sum_codes` that takes a slice of numbers — `codes: &[i32]` — and returns their sum as an `i32`.",
       expectedBehavior: "Sum: 115",
@@ -257,6 +322,13 @@ export const RS_CHAPTER_03: ChallengeRealization = {
       ],
     },
     "chapter-03:validate": {
+      chips: [
+        "fn |() -> (i32, bool) {\n}",
+        "validate_code",
+        "sum_codes(codes)",
+        "> 100",
+        "(|)",
+      ],
       brief:
         "now add `validate_code(codes: &[i32]) -> (i32, bool)` — it sums the codes and checks if the total is greater than 100. return both as a tuple: `(total, total > 100)`. the junction won't open unless the total passes.",
       expectedBehavior: "Sum: 115\nResult: 115, Valid: true",

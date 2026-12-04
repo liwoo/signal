@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { LanguageMascot } from "@/components/ui/LanguageMascot";
 import { useLanguage } from "@/components/game/LanguageContext";
 import { LANGUAGE_OPTIONS } from "@/lib/lang/registry";
+import { getStreakMultiplier } from "@/lib/game/xp";
+import { formatMultiplier } from "@/lib/game/combo";
 
 interface TopBarProps {
   xp: number;
@@ -17,9 +19,15 @@ interface TopBarProps {
   /** Background music state; renders the ♪ toggle when a handler is given. */
   musicEnabled?: boolean;
   onToggleMusic?: () => void;
+  /** Phone vibration state; renders the ≋ toggle when a handler is given. */
+  hapticsEnabled?: boolean;
+  onToggleHaptics?: () => void;
+  /** Clean transmits in a row — shown as the live multiplier from two. */
+  combo?: number;
 }
 
-export function TopBar({ xp, xpMax, level, inRush, busy, timerSlot, hearts, compact = false, musicEnabled = true, onToggleMusic }: TopBarProps) {
+export function TopBar({ xp, xpMax, level, inRush, busy, timerSlot, hearts, compact = false, musicEnabled = true, onToggleMusic, hapticsEnabled = true, onToggleHaptics, combo = 0 }: TopBarProps) {
+  const comboTier = getStreakMultiplier(combo);
   const pct = Math.min((xp / xpMax) * 100, 100);
   const language = useLanguage();
   const langLabel = LANGUAGE_OPTIONS.find((o) => o.id === language)?.label ?? "GO";
@@ -119,6 +127,36 @@ export function TopBar({ xp, xpMax, level, inRush, busy, timerSlot, hearts, comp
           {compact ? "\u266A" : musicEnabled ? "\u266A ON" : "\u266A OFF"}
         </button>
       )}
+
+      {/* Phone vibration toggle */}
+      {onToggleHaptics && (
+        <button
+          type="button"
+          onClick={onToggleHaptics}
+          aria-pressed={hapticsEnabled}
+          aria-label={hapticsEnabled ? "Turn vibration off" : "Turn vibration on"}
+          className="h-7 shrink-0 bg-transparent px-1.5 text-[12px] leading-none"
+          style={{
+            color: hapticsEnabled ? "var(--color-signal)" : "var(--color-dim)",
+            border: `1px solid ${hapticsEnabled ? "rgba(var(--signal-rgb),.25)" : "rgba(255,255,255,.12)"}`,
+            textDecoration: hapticsEnabled ? "none" : "line-through",
+          }}
+        >
+          ≋
+        </button>
+      )}
+
+      {/* Live combo — only once it's worth something */}
+      {comboTier.label ? (
+        <span
+          key={combo}
+          className="reward-badge shrink-0 font-[family-name:var(--font-display)] text-[11px] tracking-[1px]"
+          title={`${comboTier.label} — ${combo} clean transmits in a row`}
+          style={{ color: "var(--color-win)", textShadow: "0 0 8px color-mix(in srgb, var(--color-win) 50%, transparent)" }}
+        >
+          {formatMultiplier(comboTier.multiplier)}
+        </span>
+      ) : null}
 
       {/* Level Timer */}
       {timerSlot}

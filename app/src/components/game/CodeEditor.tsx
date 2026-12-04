@@ -6,7 +6,12 @@ import { getLanguageService } from "@/lib/lang/registry";
 import { smartEnter } from "@/lib/editor/smart-enter";
 import type { Completion, ExtraPackage, LanguageService, Token } from "@/lib/lang/types";
 import { trackCodeFormat, trackAutocomplete } from "@/lib/analytics";
-import type { CheckStatus, DiffLine, LanguageId, SubmissionFeedback } from "@/types/game";
+import type { ArrangePuzzle, CheckStatus, DiffLine, LanguageId, SubmissionFeedback } from "@/types/game";
+import { parseChips, type CodeChip } from "@/lib/game/chips";
+import { comboPitch } from "@/lib/game/feel";
+import { ArrangeBoard } from "./ArrangeBoard";
+import { SlideToTransmit } from "./SlideToTransmit";
+import { useFeel } from "./FeelContext";
 import { firstFailure, passedCount } from "@/lib/game/checks";
 
 interface CodeEditorProps {
@@ -39,21 +44,18 @@ interface CodeEditorProps {
   extraPackages?: ExtraPackage[];
   /** The language being written — drives highlighting, autocomplete, and formatting. */
   language?: LanguageId;
+  /** Phone: this step's code chips, shown above the symbol keys. */
+  chips?: string[];
+  /** Phone: build the program from pieces instead of typing (replaces the text area). */
+  arrange?: ArrangePuzzle | null;
+  /** Shuffle seed for `arrange`, stable per step. */
+  arrangeSeed?: number;
+  /** Leave the arrange puzzle for the keyboard. */
+  onArrangeExit?: () => void;
 }
 
-export const TOKEN_COLORS: Record<string, string> = {
-  keyword: "var(--color-syn-keyword)",
-  builtin: "var(--color-syn-builtin)",
-  type: "var(--color-syn-type)",
-  string: "var(--color-syn-string)",
-  number: "var(--color-syn-number)",
-  comment: "var(--color-syn-comment)",
-  operator: "var(--color-foreground)",
-  punctuation: "var(--color-dim)",
-  identifier: "var(--color-syn-ident)",
-  whitespace: "transparent",
-  unknown: "var(--color-foreground)",
-};
+export { TOKEN_COLORS } from "./token-colors";
+import { TOKEN_COLORS } from "./token-colors";
 
 /** Where to draw the block cursor inside the highlighted code, if anywhere. */
 interface InlineCursor {
@@ -201,8 +203,34 @@ export function CodeEditor({
   onDismissSubmissionFeedback,
   extraPackages = EMPTY_EXTRA_PACKAGES,
   language = "go",
+  chips,
+  arrange = null,
+  arrangeSeed = 0,
+  onArrangeExit,
 }: CodeEditorProps) {
   const lang = getLanguageService(language);
+  const feel = useFeel();
+  const codeChips = useMemo(() => parseChips(chips), [chips]);
+  const arranging = isMobile && arrange !== null;
+  // Chips tapped in quick succession climb the scale — a little combo.
+  const chipRunRef = useRef({ n: 0, at: 0 });
+
+  // Results are felt: a rejected transmit jolts the editor and buzzes; a TEST
+  // that comes back all green chimes. Keyed on the feedback object, once each.
+  const [glitching, setGlitching] = useState(false);
+  const feltFeedbackRef = useRef<SubmissionFeedback | null>(null);
+  useEffect(() => {
+    if (!submissionFeedback || feltFeedbackRef.current === submissionFeedback) return;
+    feltFeedbackRef.current = submissionFeedback;
+    const passed = submissionFeedback.report?.passed === true;
+    if (passed) {
+      feel.cue("ready");
+    } else {
+      // A free TEST that fails is information, not a hit: buzz only.
+      feel.cue("error", { silent: submissionFeedback.source === "test" });
+      if (submissionFeedback.source !== "test") setGlitching(true);
+    }
+  }, [submissionFeedback, feel]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
   const lineNumRef = useRef<HTMLDivElement>(null);
@@ -655,6 +683,15 @@ export function CodeEditor({
     restoreSelection(position, next);
   }, [busy, code, codeChangeWithUndo, disabled, restoreSelection]);
 
+  const pressChip = useCallback((chip: CodeChip) => {
+    const now = Date.now();
+    const run = chipRunRef.current;
+    run.n = now - run.at < 2500 ? run.n + 1 : 0;
+    run.at = now;
+    insertSnippet(chip.before, chip.after);
+    feel.cue("snap", { pitch: comboPitch(run.n) });
+  }, [insertSnippet, feel]);
+
   const moveCursor = useCallback((delta: number) => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -667,7 +704,12 @@ export function CodeEditor({
   const lineCount = code.split("\n").length;
 
   return (
-    <div className="flex flex-col h-full">
+    <div
+      className={`flex flex-col h-full${glitching ? " editor-glitch" : ""}`}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setGlitching(false);
+      }}
+    >
       {/* Editor area */}
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--color-code-bg)] relative">
         {/* Terminal power state — lit + pulsing when awaiting input, dimmed (standby) while Maya narrates */}
@@ -766,6 +808,17 @@ export function CodeEditor({
         </div> : null}
         </div>
 
+        {arranging && arrange ? (
+          <ArrangeBoard
+            puzzle={arrange}
+            seed={arrangeSeed}
+            language={language}
+            disabled={disabled || busy}
+            fontSize={fontSize}
+            onCodeChange={onCodeChange}
+            onTypeInstead={() => onArrangeExit?.()}
+          />
+        ) : (
         <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Line numbers */}
         <div
@@ -907,6 +960,7 @@ export function CodeEditor({
           />
         </div>
         </div>
+        )}
       </div>
 
       {submissionFeedback ? (
@@ -918,7 +972,7 @@ export function CodeEditor({
         />
       ) : null}
 
-      {isMobile ? (
+      {isMobile && !arranging ? (
         // One row of the keys a phone keyboard buries; the occasional ones
         // (format, cursor nudges, redo) sit behind ⋯ so the editor keeps its
         // height with the software keyboard open.
@@ -931,6 +985,35 @@ export function CodeEditor({
           role="toolbar"
           aria-label="Code keyboard shortcuts"
         >
+          {codeChips.length > 0 ? (
+            // This step's own pieces of code. Scrolls sideways rather than
+            // wrapping, so the keyboard-open layout keeps its height.
+            <div className="mb-1 flex gap-1 overflow-x-auto" role="group" aria-label="Code chips">
+              {codeChips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  aria-label={`Insert ${chip.label}`}
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    pressChip(chip);
+                  }}
+                  onClick={(event) => {
+                    if (event.detail === 0) pressChip(chip);
+                  }}
+                  className="code-chip min-h-11 shrink-0 px-2.5 text-[13px] whitespace-nowrap"
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    color: "var(--color-foreground)",
+                    background: "rgba(var(--signal-rgb),.06)",
+                    border: "1px solid color-mix(in srgb, var(--color-signal) 35%, transparent)",
+                  }}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="grid grid-cols-7 gap-1">
             <EditorAccessoryKey label="TAB" onPress={() => insertSnippet("    ")} />
             <EditorAccessoryKey label={ACCESSORY_OPERATOR[language].label} onPress={() => insertSnippet(ACCESSORY_OPERATOR[language].insert)} />
@@ -1038,6 +1121,15 @@ export function CodeEditor({
                   {isMobile && <span className="text-[10px] tracking-[1px] opacity-60">FREE</span>}
                 </button>
               ) : null}
+              {isMobile ? (
+                <SlideToTransmit
+                  onSubmit={onSubmit}
+                  disabled={busy || testing || !!disabled || !code.trim()}
+                  busy={busy}
+                  ready={readyToSend}
+                  inRush={inRush}
+                />
+              ) : (
               <button
                 data-tour="transmit-btn"
                 onClick={onSubmit}
@@ -1060,6 +1152,7 @@ export function CodeEditor({
                   <span className="text-[10px] tracking-[1px] opacity-70">{mod}⏎</span>
                 )}
               </button>
+              )}
             </div>
           );
         })()}
@@ -1264,6 +1357,7 @@ function EditorAccessoryKey({
   expanded?: boolean;
   onPress: () => void;
 }) {
+  const feel = useFeel();
   return (
     <button
       type="button"
@@ -1273,6 +1367,7 @@ function EditorAccessoryKey({
       // software keyboard stays up while the player taps symbols.
       onPointerDown={(event) => {
         event.preventDefault();
+        feel.cue("tick");
         onPress();
       }}
       // Keyboard / switch-access users still activate it with a click.

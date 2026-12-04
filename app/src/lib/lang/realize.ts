@@ -20,6 +20,8 @@ function realizeStep(step: ChallengeStep, r: StepRealization | undefined): Chall
   if (!("requiredCode" in r)) delete next.requiredCode;
   if (!("expectedOutput" in r)) delete next.expectedOutput;
   if (!("quickCheck" in r)) delete next.quickCheck;
+  if (!("chips" in r)) delete next.chips;
+  if (!("arrange" in r)) delete next.arrange;
   return next;
 }
 

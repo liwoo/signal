@@ -5,6 +5,9 @@ import { createHintState, revealNextHint } from "@/lib/game/hints";
 import type { HintState } from "@/lib/game/hints";
 import { buildReward } from "@/lib/game/reward";
 import type { Reward } from "@/lib/game/reward";
+import { comboBonus, formatMultiplier, nextCombo } from "@/lib/game/combo";
+import { starsFor } from "@/lib/game/stars";
+import { buildConsequence, type ConsequenceScene } from "@/lib/game/consequence";
 import type { Challenge, ChallengeStep, TimedEvent, JeopardyEvent, KiraVerdict, LanguageId, Pace } from "@/types/game";
 import type { ChatMsg } from "@/components/game/ChatPanel";
 import { callMayaEngine, callMayaEngineAsync, getStepBank } from "@/lib/ai/engine";
@@ -120,6 +123,8 @@ export interface SavePayload {
   kiraVerdict?: KiraVerdict;
   /** AI tokens earned (added to the player's stats). */
   aiTokensEarned?: number;
+  /** A step just cleared with this many stars (best per step is kept). */
+  stars?: { stepId: string; stars: number };
 }
 
 interface Particle {
@@ -189,6 +194,10 @@ export interface GameState {
   submissionFeedback: SubmissionFeedback | null;
   /** A TEST run is in flight. */
   testing: boolean;
+  /** Clean transmits in a row this round (multiplies step XP from 2). */
+  combo: number;
+  /** The transmit cam scene for the step that just cleared (shown before the reward card). */
+  consequence: ConsequenceScene | null;
 }
 
 export interface GameActions {
@@ -223,6 +232,8 @@ export interface GameActions {
   dismissSubmissionFeedback: () => void;
   /** Run the mission checks locally without transmitting (no attempt, no Maya). */
   testCode: () => void;
+  /** The transmit cam finished (or was tapped through). */
+  dismissConsequence: () => void;
 }
 
 export function useGame(
@@ -243,6 +254,9 @@ export function useGame(
   const [xp, setXp] = useState(initial?.xp ?? 0);
   const [hintState, setHintState] = useState<HintState>(createHintState);
   const [reward, setReward] = useState<Reward | null>(null);
+  const [consequence, setConsequence] = useState<ConsequenceScene | null>(null);
+  const [combo, setCombo] = useState(0);
+  const comboRef = useRef(0);
   const [submissionFeedback, setSubmissionFeedback] = useState<SubmissionFeedback | null>(null);
   const [testing, setTesting] = useState(false);
   const [stepStartedAt, setStepStartedAt] = useState(0);
@@ -754,12 +768,18 @@ export function useGame(
         elapsed,
         currentStep.xp.parTimeSeconds * timingScale
       );
+      // A clean transmit extends the combo; from two in a row it multiplies.
+      const comboNow = nextCombo(comboRef.current, "clear");
+      comboRef.current = comboNow;
+      setCombo(comboNow);
+      const bonus = comboBonus(comboNow);
       const earned = calculateTotalXP(
         currentStep.xp.base,
         isFirst,
         speedBonus,
-        1
+        bonus.multiplier
       );
+      if (bonus.label) showStreak(`${bonus.label} ${formatMultiplier(bonus.multiplier)}`);
       const masteredIds = getMasteredRuleIds(libraryRef.current);
       const zenVerdicts = (await zenVerdictsPromise) ?? undefined;
       const zenResult = analyzeZen(currentStep.id, code, masteredIds, language, zenVerdicts);
@@ -783,6 +803,16 @@ export function useGame(
       );
       libraryRef.current = nextLibrary;
       setLibrary(nextLibrary);
+
+      // ★ cleared · ★ first try · ★ every relevant zen rule passed.
+      const stars = starsFor({ firstTry: isFirst, cleanCode: zenOutcomes.every((o) => o.passed) });
+
+      // The transmit cam plays what the program did before the reward card.
+      setConsequence(
+        currentStep.consequence
+          ? buildConsequence(currentStep.consequence, report?.actual ?? currentStep.expectedOutput ?? "")
+          : null,
+      );
 
       trackCodeSubmit(challenge.id, stepIndex, attempts + 1, true);
       trackStepComplete(challenge.id, stepIndex, currentStep.id, totalEarned);
@@ -817,6 +847,8 @@ export function useGame(
         speedXP: speedBonus,
         zenXP: zenResult.bonusXP,
         timeBonusSeconds: timeReward,
+        comboMultiplier: bonus.multiplier,
+        stars,
       }));
       setXp((prev) => {
         const next = prev + totalEarned;
@@ -842,6 +874,7 @@ export function useGame(
         hearts: heartsRef.current,
         library: nextLibrary,
         chapterId: challenge.id,
+        stars: { stepId: currentStep.id, stars: stars.stars },
         ...(chapterCleared
           ? { completedChapter: challenge.chapter }
           : { checkpoint: { stepIndex: nextStepIndex, code } }),
@@ -946,7 +979,9 @@ export function useGame(
     }
 
     // A rejected attempt is feedback, not a cutscene. Keep the editor live so
-    // the player can make the one fix and immediately try again.
+    // the player can make the one fix and immediately try again. It breaks the combo.
+    comboRef.current = nextCombo(comboRef.current, "miss");
+    setCombo(comboRef.current);
     setSubmissionFeedback({
       ...buildSubmissionFeedback(code, reply, currentStep.hints[0]?.text, language),
       source: "transmit",
@@ -1109,6 +1144,9 @@ export function useGame(
     setChatInput("");
     setBusy(false);
     setAttempts(0);
+    comboRef.current = 0;
+    setCombo(0);
+    setConsequence(null);
     setTab("code");
     setInRush(false);
     setPowerCut(false);
@@ -1198,6 +1236,8 @@ export function useGame(
     submissionFeedback,
     testing,
     reward,
+    combo,
+    consequence,
   };
 
   const actions: GameActions = {
@@ -1232,6 +1272,7 @@ export function useGame(
     closeAISuggest: () => setAiSuggestOpen(false),
     revealHint,
     dismissReward: () => setReward(null),
+    dismissConsequence: () => setConsequence(null),
     dismissSubmissionFeedback: () => setSubmissionFeedback(null),
     testCode,
     useAISuggestion: (suggestion: AISuggestion) => {

@@ -11,6 +11,12 @@ export const chapter02: Challenge = {
     // ── Step 1: Scaffold ──
     {
       id: "chapter-02:scaffold",
+      chips: [
+        "package main",
+        "import \"fmt\"",
+        "func main() {\n    |\n}",
+      ],
+      consequence: { kind: "signal", caption: "KEYPAD TERMINAL · ONLINE" },
       title: "SCAFFOLD",
       ask: "Print Hello World",
       brief:
@@ -62,6 +68,15 @@ export const chapter02: Challenge = {
     // ── Step 2: Loop ──
     {
       id: "chapter-02:loop",
+      chips: [
+        "for |",
+        ":=",
+        "<=",
+        "i++",
+        "{\n    |\n}",
+        "fmt.Println(|)",
+      ],
+      consequence: { kind: "keypad", caption: "KEYPAD · EVERY CODE CYCLED" },
       title: "LOOP",
       ask: "Print the codes 1 to 10",
       brief:
@@ -115,6 +130,20 @@ export const chapter02: Challenge = {
     // ── Step 3: Classify ──
     {
       id: "chapter-02:classify",
+      chips: [
+        "switch {\n|\n}",
+        "case |:",
+        "default:",
+        "if |",
+        "} else if |",
+        "} else {",
+        "<=",
+        "\"DENY\"",
+        "\"WARN\"",
+        "\"GRANT\"",
+        "\"OVERRIDE\"",
+      ],
+      consequence: { kind: "door", caption: "DOOR B-10 · ACCESS LEVELS SET" },
       title: "CLASSIFY",
       ask: "Label each code's access level",
       brief:
@@ -187,6 +216,15 @@ export const chapter02: Challenge = {
     // ── Step 4: Rewrite ──
     {
       id: "chapter-02:rewrite",
+      chips: [
+        "switch {\n|\n}",
+        "case |:",
+        "default:",
+        "if |",
+        "} else if |",
+        "} else {",
+      ],
+      consequence: { kind: "door", caption: "REDUNDANCY · SAME DOOR, NEW CODE" },
       title: "REWRITE",
       ask: "Rewrite it the other way",
       brief:

@@ -13,6 +13,25 @@ export const JS_CHAPTER_01: ChallengeRealization = {
   concepts: ["Programs", "console.log", "Strings", "import / export", "const", "Template literals"],
   steps: {
     "chapter-01:scaffold": {
+      chips: [
+        "console.log(|);",
+        "\"|\"",
+      ],
+      arrange: {
+        unit: "token",
+        pieces: [
+          "console",
+          ".log",
+          "(",
+          "\"Hello World\"",
+          ")",
+          ";",
+        ],
+        decoys: [
+          "print",
+          "echo",
+        ],
+      },
       brief: "Make the program print `Hello World`.",
       expectedBehavior: "Hello World",
       expectedOutput: "Hello World",
@@ -40,6 +59,14 @@ export const JS_CHAPTER_01: ChallengeRealization = {
       ],
     },
     "chapter-01:location": {
+      chips: [
+        "import { | } from \"./cellblock.js\";",
+        "cell",
+        "sublevel",
+        "`|`",
+        "${|}",
+        "console.log(|);",
+      ],
       brief: "Import `cell` and `sublevel` from `./cellblock.js` and print: CELL B-09 - SUBLEVEL 3",
       expectedBehavior: "CELL B-09 - SUBLEVEL 3",
       expectedOutput: "CELL B-09 - SUBLEVEL 3",
@@ -88,6 +115,10 @@ export const JS_CHAPTER_02: ChallengeRealization = {
   concepts: ["for loops", "switch", "if / else"],
   steps: {
     "chapter-02:scaffold": {
+      chips: [
+        "console.log(|);",
+        "\"|\"",
+      ],
       brief:
         "the keypad is wired to a javascript program. get it live by printing `Hello World` — no skeleton needed, one line is a whole program. the keypad won't respond until the terminal's live.",
       expectedBehavior: "Hello World",
@@ -106,6 +137,14 @@ export const JS_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:loop": {
+      chips: [
+        "for (|) {\n}",
+        "let i = 1",
+        "<=",
+        "i++",
+        "; ",
+        "console.log(|);",
+      ],
       brief:
         "the keypad cycles codes 1-10. write a for loop that prints each number on its own line. just the numbers — nothing else.\n\nexpected output:\n1\n2\n3\n...\n10",
       expectedBehavior: "loop-1-to-10",
@@ -135,6 +174,16 @@ export const JS_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:classify": {
+      chips: [
+        "if (|) {",
+        "} else if (|) {",
+        "} else {",
+        "<=",
+        "\"DENY\"",
+        "\"WARN\"",
+        "\"GRANT\"",
+        "\"OVERRIDE\"",
+      ],
       brief:
         "now modify your loop to classify each code. print the number followed by its access level — separated by a space.\n\n1-3 → DENY\n4-6 → WARN\n7-9 → GRANT\n10 → OVERRIDE\n\nexact output:\n1 DENY\n2 DENY\n...\n10 OVERRIDE",
       expectedBehavior: CLASSIFY_OUTPUT,
@@ -164,6 +213,14 @@ export const JS_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:rewrite": {
+      chips: [
+        "switch (true) {\n|\n}",
+        "case |:",
+        "break;",
+        "default:",
+        "if (|) {",
+        "} else {",
+      ],
       brief:
         "redundancy protocol. your classification carries over — rewrite it using the other approach. if you used if/else, switch to `switch (true)` with a `case` per range. if you used switch, go back to if/else. same output. +2:00 on the clock.",
       expectedBehavior: CLASSIFY_OUTPUT,
@@ -199,6 +256,9 @@ export const JS_CHAPTER_03: ChallengeRealization = {
   concepts: ["Functions", "Rest parameters", "Returning arrays", "Destructuring"],
   steps: {
     "chapter-03:scaffold": {
+      chips: [
+        "console.log(|);",
+      ],
       brief:
         "the ventilation shaft runs on javascript. get the junction panel live by printing `Hello World`. the panel won't initialize until the terminal's live.",
       expectedBehavior: "Hello World",
@@ -217,6 +277,14 @@ export const JS_CHAPTER_03: ChallengeRealization = {
       ],
     },
     "chapter-03:sumfunc": {
+      chips: [
+        "function |() {\n}",
+        "sumCodes",
+        "...codes",
+        "for (const c of codes) {\n|\n}",
+        "+=",
+        "return |;",
+      ],
       brief:
         "each shaft junction needs computed codes. write a function `sumCodes` that takes any number of numbers and returns their sum — use a rest parameter, `...codes`.",
       expectedBehavior: "Sum: 115",
@@ -244,6 +312,13 @@ console.log("Sum:", sumCodes(100));`,
       ],
     },
     "chapter-03:validate": {
+      chips: [
+        "function |() {\n}",
+        "validateCode",
+        "sumCodes(...codes)",
+        "> 100",
+        "return [|];",
+      ],
       brief:
         "now add `validateCode(...codes)` — it sums the codes and checks if the total is greater than 100. return both as an array: `[total, total > 100]`. the junction won't open unless the total passes.",
       expectedBehavior: "Sum: 115\nResult: 115, Valid: true",

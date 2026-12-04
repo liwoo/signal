@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { formatTimeBonus, type Reward } from "@/lib/game/reward";
 import { useAudio } from "@/hooks/useAudio";
+import { useFeel } from "@/components/game/FeelContext";
 
 interface RewardCardProps {
   reward: Reward;
@@ -21,6 +22,7 @@ const COUNT_MS = 900;
  */
 export function RewardCard({ reward, soundEnabled = true, onDone }: RewardCardProps) {
   const audio = useAudio(soundEnabled);
+  const feel = useFeel();
   const [shown, setShown] = useState(0);
   const total = reward.breakdown.total;
 
@@ -41,6 +43,8 @@ export function RewardCard({ reward, soundEnabled = true, onDone }: RewardCardPr
   // Sound + auto-dismiss.
   useEffect(() => {
     audio.playSfx("handshake-confirm", 0.5);
+    // The recorded sting carries the sound; the phone carries the hit.
+    feel.cue("success", { silent: true });
     const cheer = setTimeout(() => audio.playSfx(reward.chapterClear ? "we-did-it" : "next-one", 0.45), 350);
     const done = setTimeout(onDone, HOLD_MS);
     return () => {
@@ -86,6 +90,7 @@ export function RewardCard({ reward, soundEnabled = true, onDone }: RewardCardPr
         >
           +{shown} XP
         </div>
+        {reward.stars ? <StarRow earned={reward.stars.earned} /> : null}
         {reward.timeBonusSeconds > 0 && (
           <div
             className="reward-badge mt-3 text-[13px] tracking-[3px] font-[family-name:var(--font-display)]"
@@ -117,6 +122,33 @@ export function RewardCard({ reward, soundEnabled = true, onDone }: RewardCardPr
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+const STAR_LABELS = ["CLEARED", "FIRST TRY", "CLEAN CODE"] as const;
+
+/** ★ cleared · ★ first try · ★ clean code — each lands on its own beat. */
+function StarRow({ earned }: { earned: [boolean, boolean, boolean] }) {
+  return (
+    <div className="mt-3 flex items-start justify-center gap-4" aria-label={`${earned.filter(Boolean).length} of 3 stars`}>
+      {earned.map((on, i) => (
+        <div key={STAR_LABELS[i]} className="reward-badge flex flex-col items-center gap-1" style={{ animationDelay: `${260 + i * 160}ms` }}>
+          <span
+            className="font-[family-name:var(--font-display)] leading-none"
+            style={{
+              fontSize: "clamp(26px, 6vw, 40px)",
+              color: on ? "var(--color-win)" : "var(--color-border)",
+              textShadow: on ? "0 0 16px color-mix(in srgb, var(--color-win) 60%, transparent)" : "none",
+            }}
+          >
+            ★
+          </span>
+          <span className="text-[9px] tracking-[2px]" style={{ color: on ? "var(--color-foreground)" : "var(--color-dim)" }}>
+            {STAR_LABELS[i]}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
