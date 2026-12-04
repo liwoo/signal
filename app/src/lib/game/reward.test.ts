@@ -4,7 +4,7 @@ import { buildReward, formatTimeBonus } from "./reward";
 describe("buildReward", () => {
   it("totals base + first-try + speed + zen and lists badges in order", () => {
     const r = buildReward({ stepTitle: "SCAFFOLD", stepIndex: 0, totalSteps: 2, base: 40, firstTry: true, speedXP: 12, zenXP: 5 });
-    expect(r.breakdown).toEqual({ base: 40, firstTry: 20, speed: 12, zen: 5, total: 77 });
+    expect(r.breakdown).toEqual({ base: 40, firstTry: 20, speed: 12, combo: 0, zen: 5, total: 77 });
     expect(r.badges).toEqual(["FIRST TRY +20", "SPEED +12", "ZEN +5"]);
     expect(r.title).toBe("STEP CLEAR");
     expect(r.subtitle).toBe("SCAFFOLD · 1/2");
@@ -46,5 +46,20 @@ describe("formatTimeBonus", () => {
 
   it("rounds fractional seconds", () => {
     expect(formatTimeBonus(29.6)).toBe("+30s");
+  });
+});
+
+describe("buildReward · combo and stars", () => {
+  it("adds the combo multiplier on base + first try + speed, matching calculateTotalXP", async () => {
+    const { calculateTotalXP } = await import("./xp");
+    const r = buildReward({ stepTitle: "LOOP", stepIndex: 1, totalSteps: 4, base: 60, firstTry: true, speedXP: 7, zenXP: 10, comboMultiplier: 1.4 });
+    expect(r.breakdown.total).toBe(calculateTotalXP(60, true, 7, 1.4) + 10);
+    expect(r.breakdown.combo).toBe(calculateTotalXP(60, true, 7, 1.4) - 97);
+    expect(r.badges).toContain(`COMBO ×1.4 +${r.breakdown.combo}`);
+  });
+
+  it("carries the step's stars", () => {
+    const stars = { stars: 2, earned: [true, true, false] as [boolean, boolean, boolean] };
+    expect(buildReward({ stepTitle: "A", stepIndex: 0, totalSteps: 2, base: 10, firstTry: true, speedXP: 0, zenXP: 0, stars }).stars).toEqual(stars);
   });
 });

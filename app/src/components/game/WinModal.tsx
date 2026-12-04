@@ -23,6 +23,8 @@ interface WinModalProps {
   onContinue: () => void;
   /** Shown above the actions — e.g. why there's no next chapter in this language yet. */
   note?: string;
+  /** Best stars across this chapter's steps. */
+  stars?: { earned: number; max: number };
 }
 
 const TABS: Array<[WinTab, string]> = [
@@ -32,7 +34,7 @@ const TABS: Array<[WinTab, string]> = [
   ["store", "STORE"],
 ];
 
-export function WinModal({ xp, level, library, completedChapter, title, subtitle, onRetry, onContinue, note }: WinModalProps) {
+export function WinModal({ xp, level, library, completedChapter, title, subtitle, onRetry, onContinue, note, stars }: WinModalProps) {
   const [tab, setTab] = useState<WinTab>("library");
   const stats = getLibraryStats(library);
 
@@ -72,6 +74,25 @@ export function WinModal({ xp, level, library, completedChapter, title, subtitle
           <div className="text-[11px] tracking-[4px] mb-3" style={{ color: "var(--color-dim)" }}>
             {subtitle}
           </div>
+          {stars && stars.max > 0 ? (
+            <div className="mb-3 flex flex-col items-center gap-0.5">
+              <div
+                className="font-[family-name:var(--font-display)] text-[20px] tracking-[4px]"
+                style={{ color: "var(--color-win)", textShadow: "0 0 12px color-mix(in srgb, var(--color-win) 50%, transparent)" }}
+              >
+                ★ {stars.earned}/{stars.max}
+              </div>
+              {stars.earned < stars.max ? (
+                <div className="text-[10px] tracking-[2px]" style={{ color: "var(--color-dim)" }}>
+                  REPLAY FOR FIRST-TRY AND CLEAN-CODE STARS
+                </div>
+              ) : (
+                <div className="text-[10px] tracking-[2px]" style={{ color: "var(--color-signal)" }}>
+                  EVERY STAR · CLEAN SWEEP
+                </div>
+              )}
+            </div>
+          ) : null}
 
           {/* XP Summary — compact row */}
           <div className="flex justify-center gap-2">

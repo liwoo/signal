@@ -58,6 +58,38 @@ export interface ChallengeStep {
   compileModule?: CompileModule;
   /** Optional "stuck?" helper shown beside the active objective. */
   quickCheck?: QuickCheck;
+  /**
+   * Phone only: the pieces of code this step is built from, shown as tappable
+   * chips above the keyboard (`fmt.Println(|)` — `|` marks where the cursor
+   * lands). Only the step's NEW pieces, so chips fade out chapter by chapter.
+   */
+  chips?: string[];
+  /** Phone only: build the program from shuffled pieces instead of typing it. */
+  arrange?: ArrangePuzzle;
+  /** What the code visibly does in Maya's world when it clears (language-neutral). */
+  consequence?: StepConsequence;
+}
+
+/**
+ * A Parsons-style puzzle: the program's pieces, shuffled, to put back in
+ * order. `line` pieces are whole lines (drag to reorder); `token` pieces build
+ * a single line left to right. Graded like typed code — it IS the code.
+ */
+export interface ArrangePuzzle {
+  unit: "line" | "token";
+  /** The correct pieces in order. In line mode an empty string is a blank line kept after the piece before it (not a tile). */
+  pieces: string[];
+  /** Plausible wrong pieces mixed into the tray. */
+  decoys?: string[];
+}
+
+/** The world reaction a cleared step plays in the transmit cam. */
+export type ConsequenceKind = "signal" | "locate" | "keypad" | "door" | "shaft" | "gate";
+
+export interface StepConsequence {
+  kind: ConsequenceKind;
+  /** Short HUD caption, e.g. "KEYPAD · CODES CYCLED". */
+  caption: string;
 }
 
 /**
@@ -80,6 +112,8 @@ export interface StepRealization {
   compileModule?: CompileModule;
   hints: ChallengeHint[];
   quickCheck?: QuickCheck;
+  chips?: string[];
+  arrange?: ArrangePuzzle;
 }
 
 /** A whole chapter realized in one language, keyed by the shared step ids. */
@@ -214,6 +248,8 @@ export interface PlayerProgress {
    * cutscene, the stealth section and Hello World"). Cleared on chapter clear.
    */
   resume?: ChapterResume | null;
+  /** Best stars earned per step id (1 cleared · 2 first try · 3 first try + clean code). */
+  stepStars?: Record<string, number>;
 }
 
 /** Where to pick a chapter back up after leaving mid-way. */
@@ -301,6 +337,8 @@ export interface PlayerSettings {
   pace?: Pace;
   /** What the player already codes in, asked on the first session. */
   priorLanguage?: PriorLanguage;
+  /** Phone vibration on taps, snaps, clears and errors. Unset = on. */
+  hapticsEnabled?: boolean;
 }
 
 // ── Chat ──

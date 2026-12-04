@@ -1,5 +1,6 @@
 "use client";
 
+import { useFeel } from "@/components/game/FeelContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BossFightStage, BossSnapshot, BossStageApi } from "./BossFightStage";
 import { CodeEditor } from "@/components/game/CodeEditor";
@@ -65,6 +66,8 @@ export function BossFight3D({
   const [webglFailed, setWebglFailed] = useState(false);
 
   const apiRef = useRef<BossStageApi | null>(null);
+  // Phones feel the fight: hits land in the hand. Recorded SFX carry the sound.
+  const feel = useFeel();
   const stateRef = useRef<BossFightState | null>(null);
   const savedRef = useRef(false);
 
@@ -88,7 +91,10 @@ export function BossFight3D({
     stateRef.current = state;
     const a = audioRef.current;
     switch (ev.type) {
-      case "sfx": a.playSfx(ev.name, ev.volume ?? 0.4); break;
+      case "sfx":
+        a.playSfx(ev.name, ev.volume ?? 0.4);
+        if (ev.name === "boss-hit") feel.cue("snap", { silent: true });
+        break;
       case "enter-cover": {
         const phase = def.phases[ev.phaseIndex];
         if (phase) {
@@ -96,11 +102,13 @@ export function BossFight3D({
           setCode(phase.starterCode);
           setFeedback(null);
           a.playSfx("target-lock", 0.3);
+          feel.cue("lift", { silent: true });
         }
         break;
       }
       case "heart-lost":
         a.playSfx("grunt-hit-1", 0.5);
+        feel.cue("error", { silent: true });
         if (ev.hearts <= 1) a.startLoop("heartbeat-fast", 0.28);
         break;
       case "won": {
@@ -113,6 +121,7 @@ export function BossFight3D({
           a.stopLoop("heartbeat-fast", 400);
           a.setLoopVolume("boss-loop", 0.3, 800);
           a.playSfx("handshake-confirm", 0.6);
+          feel.cue("success", { silent: true });
         }
         setTimeout(() => setScreen("victory"), 1400);
         break;
@@ -124,12 +133,13 @@ export function BossFight3D({
           onGameOver();
           a.stopLoop("heartbeat-fast", 200);
           a.playSfx("game-over-slam", 0.5);
+          feel.cue("crit", { silent: true });
         }
         setTimeout(() => setScreen("defeat"), 1200);
         break;
       }
     }
-  }, [def.phases, initialXP, initialLevel, chapterNumber, onSave, onGameOver]);
+  }, [def.phases, initialXP, initialLevel, chapterNumber, onSave, onGameOver, feel]);
 
   const handleSnapshot = useCallback((s: BossSnapshot) => {
     setSnap(s);
@@ -152,19 +162,22 @@ export function BossFight3D({
           : lang.explainError(res.error, false);
         setFeedback({ kind: "malfunction", text });
         audioRef.current.playSfx("dread-sting", 0.4);
+        feel.cue("error", { silent: true });
       } else if (res.stdout.trim() === codingPhase.expectedOutput.trim()) {
         const weapon: WeaponConfig = codingPhase.weapon;
         apiRef.current?.arm(weapon);
+        feel.cue("ready");
         setFeedback({ kind: "armed", text: codingPhase.armed ?? "weapon online." });
         setCodingPhase(null);
       } else {
         setFeedback({ kind: "miss", text: `the spec reads: ${res.stdout.trim() || "(nothing)"} — ${codingPhase.hint}` });
         audioRef.current.playSfx("warning-beep", 0.35);
+        feel.cue("error", { silent: true });
       }
     } finally {
       setBusy(false);
     }
-  }, [code, codingPhase, busy, language]);
+  }, [code, codingPhase, busy, language, feel]);
 
   const retry = useCallback(() => {
     savedRef.current = false;

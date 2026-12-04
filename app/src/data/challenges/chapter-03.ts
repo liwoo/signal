@@ -11,6 +11,10 @@ export const chapter03: Challenge = {
     // ── Step 0: Scaffold ──
     {
       id: "chapter-03:scaffold",
+      chips: [
+        "func main() {\n    |\n}",
+      ],
+      consequence: { kind: "signal", caption: "SHAFT TERMINAL · ONLINE" },
       title: "SCAFFOLD",
       ask: "Print Hello World",
       brief:
@@ -63,6 +67,16 @@ export const chapter03: Challenge = {
     // ── Step 1: Sum Function ──
     {
       id: "chapter-03:sumfunc",
+      chips: [
+        "func |",
+        "sumCodes",
+        "...int",
+        "range |",
+        "_, ",
+        "+=",
+        "return |",
+      ],
+      consequence: { kind: "shaft", caption: "JUNCTIONS · TOTALS COMPUTED" },
       title: "SUM FUNCTION",
       ask: "Write a function that sums the codes",
       brief:
@@ -127,6 +141,15 @@ export const chapter03: Challenge = {
     // ── Step 2: Validate ──
     {
       id: "chapter-03:validate",
+      chips: [
+        "validateCode",
+        "(int, bool)",
+        "sumCodes(codes...)",
+        "> 100",
+        "return |",
+        "%v",
+      ],
+      consequence: { kind: "gate", caption: "SHAFT GATE · TOTALS CHECKED" },
       title: "VALIDATE",
       ask: "Add a check that the total passes",
       brief:

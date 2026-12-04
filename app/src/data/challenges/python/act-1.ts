@@ -15,6 +15,23 @@ export const PY_CHAPTER_01: ChallengeRealization = {
   concepts: ["Programs", "print()", "Strings", "import", "Constants", "f-strings"],
   steps: {
     "chapter-01:scaffold": {
+      chips: [
+        "print(|)",
+        "\"|\"",
+      ],
+      arrange: {
+        unit: "token",
+        pieces: [
+          "print",
+          "(",
+          "\"Hello World\"",
+          ")",
+        ],
+        decoys: [
+          "echo",
+          "printf",
+        ],
+      },
       brief: "Make the program print `Hello World`.",
       expectedBehavior: "Hello World",
       expectedOutput: "Hello World",
@@ -42,6 +59,14 @@ export const PY_CHAPTER_01: ChallengeRealization = {
       ],
     },
     "chapter-01:location": {
+      chips: [
+        "import cellblock",
+        "cellblock.CELL",
+        "cellblock.SUBLEVEL",
+        "f\"|\"",
+        "{|}",
+        "print(|)",
+      ],
       brief: "Import `cellblock` and print its `CELL` and `SUBLEVEL` as: CELL B-09 - SUBLEVEL 3",
       expectedBehavior: "CELL B-09 - SUBLEVEL 3",
       expectedOutput: "CELL B-09 - SUBLEVEL 3",
@@ -90,6 +115,10 @@ export const PY_CHAPTER_02: ChallengeRealization = {
   concepts: ["for loops", "range()", "if / elif / else", "Dictionaries"],
   steps: {
     "chapter-02:scaffold": {
+      chips: [
+        "print(|)",
+        "\"|\"",
+      ],
       brief:
         "the keypad is wired to a python program. get it live by printing `Hello World` — no skeleton needed, one line is a whole program. the keypad won't respond until the terminal's live.",
       expectedBehavior: "Hello World",
@@ -108,6 +137,13 @@ export const PY_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:loop": {
+      chips: [
+        "for |",
+        " in ",
+        "range(|)",
+        ":",
+        "print(|)",
+      ],
       brief:
         "the keypad cycles codes 1-10. write a for loop that prints each number on its own line. just the numbers — nothing else.\n\nexpected output:\n1\n2\n3\n...\n10",
       expectedBehavior: "loop-1-to-10",
@@ -137,6 +173,16 @@ export const PY_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:classify": {
+      chips: [
+        "if |:",
+        "elif |:",
+        "else:",
+        "<=",
+        "\"DENY\"",
+        "\"WARN\"",
+        "\"GRANT\"",
+        "\"OVERRIDE\"",
+      ],
       brief:
         "now modify your loop to classify each code. print the number followed by its access level — separated by a space.\n\n1-3 → DENY\n4-6 → WARN\n7-9 → GRANT\n10 → OVERRIDE\n\nexact output:\n1 DENY\n2 DENY\n...\n10 OVERRIDE",
       expectedBehavior: CLASSIFY_OUTPUT,
@@ -166,6 +212,15 @@ export const PY_CHAPTER_02: ChallengeRealization = {
       ],
     },
     "chapter-02:rewrite": {
+      chips: [
+        "levels = {\n    |\n}",
+        ": ",
+        "\"DENY\"",
+        "\"WARN\"",
+        "\"GRANT\"",
+        "\"OVERRIDE\"",
+        "levels[i]",
+      ],
       brief:
         "redundancy protocol. your classification carries over — rebuild it as a lookup table: a dict that maps every code to its level, then print `i` and `levels[i]` in the loop. same output. +2:00 on the clock.",
       expectedBehavior: CLASSIFY_OUTPUT,
@@ -201,6 +256,9 @@ export const PY_CHAPTER_03: ChallengeRealization = {
   concepts: ["Functions", "*args", "Returning tuples", "Unpacking"],
   steps: {
     "chapter-03:scaffold": {
+      chips: [
+        "print(|)",
+      ],
       brief:
         "the ventilation shaft runs on python. get the junction panel live by printing `Hello World`. the panel won't initialize until the terminal's live.",
       expectedBehavior: "Hello World",
@@ -219,6 +277,15 @@ export const PY_CHAPTER_03: ChallengeRealization = {
       ],
     },
     "chapter-03:sumfunc": {
+      chips: [
+        "def |():",
+        "sum_codes",
+        "*codes",
+        "for |",
+        " in ",
+        "+=",
+        "return |",
+      ],
       brief:
         "each shaft junction needs computed codes. write a function `sum_codes` that takes any number of numbers and returns their sum — use `*codes` to collect them.",
       expectedBehavior: "Sum: 115",
@@ -250,6 +317,13 @@ print("Sum:", sum_codes(100))`,
       ],
     },
     "chapter-03:validate": {
+      chips: [
+        "def |():",
+        "validate_code",
+        "sum_codes(*codes)",
+        "> 100",
+        "return |",
+      ],
       brief:
         "now add `validate_code(*codes)` — it sums the codes and checks if the total is greater than 100. return both: `return total, total > 100`. the junction won't open unless the total passes.",
       expectedBehavior: "Sum: 115\nResult: 115, Valid: True",

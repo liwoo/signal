@@ -82,6 +82,13 @@ src/
 - **First session is one choice per screen** (hook → what you know → pace), driven by `onboarding` state in `GameRouter`. Don't add choices to the intro panel.
 - **Every realized chapter needs a takeaway** in `src/data/takeaways.ts` (headline, pattern, per-language snippet rule + fallback, why, where it's used, one transfer question). `takeaway.test.ts` enforces it. Preview all of this at `/dev/ux`.
 
+### Mobile game feel (Act I)
+
+- **Spec: `../spec/infrastructure/mobile-game-feel.md`.** Phone players build ch1's first program from pieces (`ChallengeStep.arrange`), get per-step code chips (`chips`, `|` = cursor), and slide to transmit; every clear plays the transmit cam (`consequence`, parsed from the real output) before the reward card; clean transmits in a row are a combo (`STREAK_TIERS`); steps earn ★ cleared · first try · clean code (`PlayerProgress.stepStars`, best kept).
+- **Every Act I step needs `chips` in every language and a `consequence` on the spine** — `src/lib/lang/game-feel.test.ts` enforces it. Chips are the step's NEW pieces only (they fade by curriculum). Don't add `arrange` puzzles beyond first contact; blocks are a ramp, not the game.
+- **Feel goes through `useFeel().cue(...)`** (`components/game/FeelContext.tsx`, vocabulary in `lib/game/feel.ts`). Never call `navigator.vibrate` or build ad-hoc Web Audio elsewhere. UI "feel" sounds are synthesized (`lib/audio/synth.ts`, 0 KB); recorded SFX stay for voice/ambience/stingers — pass `{ silent: true }` when a recorded sting already covers the moment.
+- Preview: `/dev/feel?screen=arrange|chips|cam|reward&lang=…&step=…`.
+
 ### Story branches (Act IV on)
 
 - **Kira's verdict changes the clock, not the code.** `Challenge.branches` (`a` trusted / `b` rejected → `timeLimitSeconds`, `rushDeltaSeconds`) and `TimedEvent.branch` (a beat that only fires on one path) are resolved by the pure `applyStoryBranch` (`src/lib/game/branch.ts`) inside `chaptersFor(language, storyBranch)` in `play/page.tsx`. No verdict plays branch `b`'s beats on the base clock. Never branch harnesses or expected outputs — every language would need a second golden set.

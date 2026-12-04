@@ -5,6 +5,7 @@
  */
 
 import type { ChapterResume, KiraVerdict, PlayerProgress } from "@/types/game";
+import { mergeStepStars } from "./stars";
 
 /** The two facts about a chapter progress needs: its Challenge id and number. */
 export interface ChapterRef {
@@ -24,6 +25,8 @@ export interface ProgressSave {
   introDone?: boolean;
   /** Boss 3's verdict on Kira. Permanent for the run; sets the Act IV branch (A trusted, B rejected). */
   kiraVerdict?: KiraVerdict;
+  /** A step just cleared with this many stars; the best per step is kept. */
+  stars?: { stepId: string; stars: number };
 }
 
 /**
@@ -33,6 +36,10 @@ export interface ProgressSave {
  * point reached); finishing the intro beat marks it so it isn't forced again.
  */
 export function applyProgressSave(progress: PlayerProgress, save: ProgressSave): PlayerProgress {
+  if (save.stars) {
+    const stepStars = mergeStepStars(progress.stepStars, save.stars.stepId, save.stars.stars);
+    if (stepStars !== progress.stepStars) progress = { ...progress, stepStars };
+  }
   if (save.kiraVerdict) {
     progress = {
       ...progress,

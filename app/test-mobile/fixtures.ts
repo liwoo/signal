@@ -20,7 +20,7 @@ export const PLAYER = { id: "mobile-player-1", email: "player@example.test", use
 const HELLO_WORLD = 'package main\n\nimport "fmt"\n\nfunc main() {\n    fmt.Println("Hello World")\n}';
 
 /** Chapter 1, step 2 — the intro and the scaffold step already played. */
-export function checkpointState(overrides: { code?: string } = {}) {
+export function checkpointState(overrides: { code?: string; stepIndex?: number } = {}) {
   return {
     progress: {
       version: 2,
@@ -34,7 +34,7 @@ export function checkpointState(overrides: { code?: string } = {}) {
           kiraVerdict: null,
           storyBranch: null,
           checkpointData: { chapter: 1, energy: 100, jeopardyCarryover: [] },
-          resume: { chapterId: "chapter-01", stepIndex: 1, introDone: true, code: overrides.code ?? HELLO_WORLD },
+          resume: { chapterId: "chapter-01", stepIndex: overrides.stepIndex ?? 1, introDone: true, code: overrides.code ?? HELLO_WORLD },
         },
       },
     },

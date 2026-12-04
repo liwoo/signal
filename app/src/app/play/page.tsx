@@ -115,6 +115,9 @@ import { LOCKMASTER_ARENA } from "@/lib/adventure/boss-levels";
 import { bookChapterFor } from "@/data/book";
 import { GuidedTour } from "@/components/game/GuidedTour";
 import { MobileGameLayout } from "@/components/game/MobileGameLayout";
+import { FeelProvider } from "@/components/game/FeelContext";
+import { TransmitCam } from "@/components/story/TransmitCam";
+import { chapterStars } from "@/lib/game/stars";
 import { Warmup } from "@/components/game/Warmup";
 import { AISuggestPanel } from "@/components/game/AISuggestPanel";
 import { getBeginnerNotes } from "@/data/beginner-notes";
@@ -775,6 +778,7 @@ function GameRouter() {
 
   return (
     <LanguageProvider language={language}>
+      <FeelProvider soundEnabled={persisted.settings.soundEnabled} hapticsEnabled={persisted.settings.hapticsEnabled ?? true}>
       <GameScreen
         key={`${language}:${config.challenge.id}`}
         config={config}
@@ -795,7 +799,9 @@ function GameRouter() {
         // moves on CONTINUE, so a just-cleared chapter (or one cleared before
         // a reload that resumed elsewhere) never counted toward Concepts.
         completedChapterIds={completedChapterIdsFor(chapterRefs(chapters), langProgress)}
+        stepStars={langProgress.stepStars}
       />
+      </FeelProvider>
     </LanguageProvider>
   );
 }
@@ -819,9 +825,11 @@ interface GameScreenProps {
   completedChapterIds: string[];
   settings: PlayerSettings;
   isMobile: boolean;
+  /** Best stars per step in this language (saved progress). */
+  stepStars?: Record<string, number>;
 }
 
-function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSave, onIntroDone, introDone, onSaveSettings, onChangeLanguage, onboarding, onOnboardingChange, language, settings, completedChapterIds, isMobile }: GameScreenProps) {
+function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSave, onIntroDone, introDone, onSaveSettings, onChangeLanguage, onboarding, onOnboardingChange, language, settings, completedChapterIds, isMobile, stepStars }: GameScreenProps) {
   const { challenge, twist, introScenes, completeScenes } = config;
   const pace = settings.pace ?? "thriller";
   const [state, actions] = useGame(challenge, twist ?? null, initialState, onSave, isMobile ? 1.5 : 1, language, pace);
@@ -833,6 +841,19 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
   const musicOn = settings.musicEnabled ?? true;
   const audio = useGameAudio(state, settings.soundEnabled, musicOn);
   const toggleMusic = () => onSaveSettings({ musicEnabled: !musicOn });
+  const hapticsOn = settings.hapticsEnabled ?? true;
+  const toggleHaptics = () => onSaveSettings({ hapticsEnabled: !hapticsOn });
+  // Phone: a step with an arrange puzzle starts as pieces to put in order. The
+  // player can leave for the keyboard (per step); the arranged code carries over.
+  const [typedInstead, setTypedInstead] = useState<Record<string, true>>({});
+  const arrangePuzzle =
+    isMobile && state.currentStep.arrange && !typedInstead[state.currentStep.id] ? state.currentStep.arrange : null;
+  const arrangeSeed = useMemo(() => {
+    let h = 2166136261;
+    for (const ch of `${language}:${state.currentStep.id}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return h >>> 0;
+  }, [language, state.currentStep.id]);
+  const chapterStarTally = chapterStars(stepStars, challenge.steps.map((st) => st.id));
   const [showPrologue, setShowPrologue] = useState(false);
   const [showCinematic, setShowCinematic] = useState(false);
   const [showWinCinematic, setShowWinCinematic] = useState(false);
@@ -1296,6 +1317,7 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
         title={config.completeTitle}
         subtitle={config.completeSubtitle}
         completedChapter={challenge.id}
+        stars={chapterStarTally}
         onRetry={() => {
           // Kira's verdict is permanent for the run — there's no replaying it.
           if (config.allegiance) {
@@ -1388,6 +1410,7 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
         title={config.completeTitle}
         subtitle={config.completeSubtitle}
         completedChapter={challenge.id}
+        stars={chapterStarTally}
         onRetry={replayChapter}
         onContinue={continueEscape}
         note={endNote}
@@ -1418,9 +1441,12 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
       )}
 
       {/* Overlay layers */}
-      {state.reward && (
+      {/* A clear plays in two beats: what the code did (transmit cam), then what it earned. */}
+      {state.consequence ? (
+        <TransmitCam scene={state.consequence} onDone={actions.dismissConsequence} />
+      ) : state.reward ? (
         <RewardCard reward={state.reward} soundEnabled={settings.soundEnabled} onDone={actions.dismissReward} />
-      )}
+      ) : null}
       {state.particles.map((p) => (
         <XPBurst
           key={p.id}
@@ -1481,6 +1507,9 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
               hearts={state.hearts}
               musicEnabled={musicOn}
               onToggleMusic={toggleMusic}
+              hapticsEnabled={hapticsOn}
+              onToggleHaptics={toggleHaptics}
+              combo={state.combo}
               timerSlot={state.timerStartMs > 0 ? pace === "study" ? <StudyPaceLabel compact /> : (
                 <LevelTimer
                   compact
@@ -1556,6 +1585,10 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
                 vimEnabled={false}
                 extraPackages={extraPackages}
                 language={language}
+                chips={state.currentStep.chips}
+                arrange={arrangePuzzle}
+                arrangeSeed={arrangeSeed}
+                onArrangeExit={() => setTypedInstead((t) => ({ ...t, [state.currentStep.id]: true }))}
                 aiButton={state.aiTokens > 0 && state.aiSuggestions.length > 0 ? (
                   <button
                     type="button"
@@ -1609,6 +1642,7 @@ function GameScreen({ config, hasNextChapter, onNextChapter, initialState, onSav
           hearts={state.hearts}
           musicEnabled={musicOn}
           onToggleMusic={toggleMusic}
+          combo={state.combo}
           timerSlot={
             state.timerStartMs > 0 && (pace === "study" ? <StudyPaceLabel /> :
               <LevelTimer
