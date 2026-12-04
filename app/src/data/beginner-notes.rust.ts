@@ -4,7 +4,7 @@
 // — `blocks` is the book (BookReader), `notesBlocks` is the in-game NOTES quick
 // reference. No `beginnerBlocks` / diagram blocks: those animations are
 // Go-specific. Names and wording agree with data/challenges/rust/act-1.ts,
-// boss-01.ts, act-2.ts and act-3.ts.
+// boss-01.ts, act-2.ts, act-3.ts and act-4.ts.
 
 import type { BeginnerNotes } from "./beginner-notes";
 
@@ -2400,6 +2400,863 @@ ch.send(Frame { buf: Arc::clone(&data), from: i })    // sends a handle`,
         content: `let frozen = buf[i..].to_vec();
 ch.send(Frame { buf: Arc::new(Mutex::new(frozen)), from: 0 })`,
       },
+    ],
+  },
+
+  "chapter-10": {
+    title: "MUTEX, ARC & ATOMICS",
+    subtitle: "REEVES · THE DATA LIVES INSIDE THE LOCK",
+    blocks: [
+      // Section 0: scaffold
+      {
+        type: "text",
+        section: 0,
+        content:
+          "new pages, written tonight. the manual never planned for a building that fights back. first, wake the sensor tap — the same two lines as always.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `fn main() {
+    println!("Hello World");
+}`,
+      },
+      {
+        type: "text",
+        section: 0,
+        content:
+          "everything new in this chapter lives in std::sync: Mutex, Arc, and the atomics. bring each in with a use line in the step that first needs it.",
+      },
+
+      // Section 1: structs with named fields + impl + &self
+      {
+        type: "text",
+        section: 1,
+        content:
+          "you've met a tuple struct — Log(String), its one field known by position. a struct can also name its fields, each with a type. then an impl block gives it functions. a function in the impl that takes no self is called on the type: SensorLog::new(). one that takes &self is a method, called on a value: log.count(). &self is that value, borrowed.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `struct Door {
+    name: String,
+    opens: u32,
+}
+
+impl Door {
+    fn new(name: &str) -> Door {
+        Door { name: name.to_string(), opens: 0 }
+    }
+
+    fn label(&self) -> String {
+        format!("{} ({} opens)", self.name, self.opens)
+    }
+}
+
+fn main() {
+    let d = Door::new("east");
+    println!("{}", d.label());  // east (0 opens)
+}`,
+        hotspots: [
+          { text: "name: String,", tip: "a named field: its name, a colon, its type. a comma after each." },
+          { text: "impl Door {", tip: "the functions that belong to Door live in here." },
+          { text: "fn new(name: &str) -> Door {", tip: "no self — it builds a Door. call it Door::new(...). new is only a habit, not a keyword." },
+          { text: "Door { name: name.to_string(), opens: 0 }", tip: "building a struct: every field, by name." },
+          { text: "fn label(&self)", tip: "a method. &self is the door it was called on, borrowed — look, don't take." },
+          { text: "d.label()", tip: "call a method with a dot. rust lends d as &self for you." },
+        ],
+      },
+
+      // Section 2: Mutex
+      {
+        type: "text",
+        section: 2,
+        content:
+          "ten sensors, one log, all writing at once. a Mutex is a lock around a value. in rust the data lives inside it: Mutex<Vec<String>>. .lock() waits until no one else holds it, then hands you a guard — the Vec itself, borrowed. when the guard goes away, at the end of the statement or the block, the lock opens for the next thread. there is no way to reach the Vec without locking first. the compiler sees to it.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `use std::sync::Mutex;
+
+fn main() {
+    let entries = Mutex::new(Vec::new());
+    entries.lock().unwrap().push("sensor 03: motion".to_string());
+    entries.lock().unwrap().push("sensor 07: clear".to_string());
+    println!("{}", entries.lock().unwrap().len());  // 2
+}`,
+        hotspots: [
+          { text: "Mutex::new(Vec::new())", tip: "the Vec goes inside the lock the moment it's made." },
+          { text: "entries.lock()", tip: "wait for the lock and take it. no one else gets in until you're done." },
+          { text: ".unwrap()", tip: "lock answers with a Result. it's only Err if another thread panicked while holding it — not here." },
+          { text: ".push(", tip: "the guard behaves like the Vec. the lock opens again at the semicolon." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content:
+          "notice record and count take &self, not &mut self. ten threads can each hold a shared borrow of the log at once — the mutex is what lets them change what's inside, one at a time. rust calls that interior mutability.",
+      },
+
+      // Section 3: Arc across threads
+      {
+        type: "text",
+        section: 3,
+        content:
+          "chapter 8 moved an owned String into each thread. but there's only one log, and every thread needs it. Arc is shared ownership that's safe across threads: Arc::clone does not copy the log — it makes another handle on the same one. move a handle into each thread. the log lives until the last handle is dropped.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let tally = Arc::new(Mutex::new(Vec::new()));
+    let mut handles = Vec::new();
+    for id in 1..=3 {
+        let tally = Arc::clone(&tally);
+        handles.push(thread::spawn(move || {
+            tally.lock().unwrap().push(id);
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+    println!("{}", tally.lock().unwrap().len());  // 3
+}`,
+        hotspots: [
+          { text: "Arc::new(Mutex::new(Vec::new()))", tip: "a locked Vec, owned by an Arc so many threads can share it." },
+          { text: "let tally = Arc::clone(&tally);", tip: "another handle on the same Vec, under the same name, made for the next thread." },
+          { text: "move ||", tip: "the thread takes its handle with it." },
+          { text: "h.join().unwrap();", tip: "wait for every thread before you count. leave it out and some pushes haven't happened yet." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content:
+          "the step's sweep gets the log as &Arc<SensorLog> — a borrow of a handle. Arc::clone(log) makes a new handle from it. the numbers pad to two digits with {:02}: format!(\"sensor {:02}: clear\", 1) is sensor 01: clear.",
+      },
+
+      // Section 4: snapshot — copy, sort
+      {
+        type: "text",
+        section: 4,
+        content:
+          "reeves wants to read the log while the sensors still write. a reference into the locked Vec can't leave the function — it dies with the guard — so rust makes you hand out a copy. .clone() on the guard copies the Vec. .sort() puts a Vec of Strings in order, in place.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `use std::sync::Mutex;
+
+fn main() {
+    let entries = Mutex::new(vec!["sensor 09".to_string(), "sensor 02".to_string()]);
+    let mut copy = entries.lock().unwrap().clone();
+    copy.sort();
+    copy[0] = "scribbled".to_string();
+    println!("{:?}", copy);                    // ["scribbled", "sensor 09"]
+    println!("{:?}", entries.lock().unwrap());  // ["sensor 09", "sensor 02"]
+}`,
+        hotspots: [
+          { text: "entries.lock().unwrap().clone()", tip: "lock, copy, and the lock opens again at the end of the line. the copy is yours." },
+          { text: "copy.sort();", tip: "sorts the copy in place. the shared log keeps its own order." },
+          { text: `copy[0] = "scribbled".to_string();`, tip: "change the copy all you like. the log never sees it." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        important: true,
+        content:
+          "hold the lock for the copy and nothing else. let guard = entries.lock().unwrap(); keeps it locked to the end of the block — every sensor waits while you sort.",
+      },
+
+      // Section 5: atomics
+      {
+        type: "text",
+        section: 5,
+        content:
+          "a thousand pulses from every sensor, one counter. a whole Mutex for one number is heavy — every add waits its turn. an atomic is a number threads can change with no lock at all. fetch_add reads, adds and writes in one step no other thread can split. load reads it back.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread;
+
+fn main() {
+    let hits = Arc::new(AtomicU64::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let hits = Arc::clone(&hits);
+        handles.push(thread::spawn(move || {
+            for _ in 0..100 {
+                hits.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+    println!("{}", hits.load(Ordering::SeqCst));  // 400
+}`,
+        hotspots: [
+          { text: "AtomicU64::new(0)", tip: "a u64 that threads can change safely. no &mut needed — like the mutex, it changes through a shared borrow." },
+          { text: "hits.fetch_add(1, Ordering::SeqCst);", tip: "add one as a single step. two threads can never both read 41 and both write 42." },
+          { text: "Ordering::SeqCst", tip: "how strictly this step lines up with other threads. SeqCst is the strictest and easiest to reason about. a plain counter would be fine with Relaxed — the joins make every add visible before the load." },
+          { text: "hits.load(Ordering::SeqCst)", tip: "read the number back." },
+        ],
+      },
+      {
+        type: "text",
+        section: 5,
+        important: true,
+        content:
+          "the rule: one number, an atomic. anything with more than one moving part — a Vec, a count and the list it counts — a Mutex.",
+      },
+
+      // Section 6: recap
+      {
+        type: "text",
+        section: 6,
+        content:
+          "habits for this page. put the data inside the Mutex. methods that share take &self. Arc::clone for every thread's handle, spelled that way so it reads as a handle. write through record, never around it. hold the lock for the copy, not the sort. hand out an owned Vec. an atomic for a lone counter, fetch_add, never load-then-store. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "the data lives inside the lock. lock, use, let the guard go." },
+      {
+        type: "code",
+        section: 0,
+        content: `struct SensorLog {
+    entries: Mutex<Vec<String>>,
+}
+
+fn record(&self, entry: String) {
+    self.entries.lock().unwrap().push(entry);
+}`,
+      },
+      { type: "text", section: 1, content: "one Arc handle per thread, then join them all." },
+      {
+        type: "code",
+        section: 1,
+        content: `let log = Arc::clone(log);
+handles.push(thread::spawn(move || log.record(line)));`,
+      },
+      { type: "text", section: 2, content: "a snapshot is a sorted copy." },
+      {
+        type: "code",
+        section: 2,
+        content: `let mut out = self.entries.lock().unwrap().clone();
+out.sort();`,
+      },
+      { type: "text", section: 3, content: "one counter: an atomic." },
+      {
+        type: "code",
+        section: 3,
+        content: `total.fetch_add(1, Ordering::SeqCst);`,
+      },
+    ],
+  },
+
+  "chapter-10.2": {
+    title: "DURATIONS & HONEST CLOCKS",
+    subtitle: "REEVES · NEVER TRUST A CLOCK YOU DIDN'T COMPUTE",
+    blocks: [
+      // Section 0: scaffold
+      {
+        type: "text",
+        section: 0,
+        content:
+          "the grid's clock lied. from here you do the arithmetic yourself. wake the hub's terminal first.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `fn main() {
+    println!("Hello World");
+}`,
+      },
+      {
+        type: "text",
+        section: 0,
+        important: true,
+        content:
+          "rust's standard library has no calendar — no months, no time zones, no date parser. real projects use the chrono crate for that. this terminal has no crates, so we read ghost's stamps by hand. every stamp tonight falls on the same day, so the time of day is all the arithmetic needs: no midnight to cross.",
+      },
+
+      // Section 1: Duration
+      {
+        type: "text",
+        section: 1,
+        content:
+          "a Duration is a length of time. you've used Duration::from_millis to sleep. from_secs builds one from seconds, and as_secs reads it back. durations add with +. store the time of day as a Duration since midnight and every clock becomes arithmetic.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `use std::time::Duration;
+
+fn main() {
+    let breach = Duration::from_secs(2 * 3600 + 30 * 60);   // 02:30:00
+    let later = breach + Duration::from_secs(12 * 3600);
+    println!("{}", later.as_secs() / 60);                    // 870 minutes
+}`,
+        hotspots: [
+          { text: "Duration::from_secs(2 * 3600 + 30 * 60)", tip: "two hours and thirty minutes, as seconds since midnight." },
+          { text: "breach + Duration::from_secs(12 * 3600)", tip: "adding two durations gives a new one. breach itself doesn't change." },
+          { text: "later.as_secs() / 60", tip: "back to a whole number of seconds, then whole minutes. dividing whole numbers drops the leftover." },
+        ],
+      },
+
+      // Section 2: parsing into Result
+      {
+        type: "text",
+        section: 2,
+        content:
+          "a stamp looks like 2024-03-15 02:30:00. split_once(' ') cuts it at the first space and gives Some((date, time)), or None when there's no space. split('-') walks the pieces between the dashes, and .collect() gathers them into a Vec. each piece parses to a number. any of those steps can fail, so the parser returns a Result, and every failure becomes an Err.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `fn hours_of(stamp: &str) -> Result<u64, String> {
+    let (_, time) = stamp.split_once(' ').ok_or("no time in stamp")?;
+    let parts: Vec<&str> = time.split(':').collect();
+    if parts.len() != 3 {
+        return Err(format!("bad time: {}", time));
+    }
+    parts[0].parse::<u64>().map_err(|e| e.to_string())
+}
+
+fn main() {
+    println!("{:?}", hours_of("2024-03-15 02:30:00"));  // Ok(2)
+    println!("{:?}", hours_of("15/03/2024"));           // Err("no time in stamp")
+}`,
+        hotspots: [
+          { text: "stamp.split_once(' ')", tip: "Some((before, after)) split at the first space, or None." },
+          { text: `.ok_or("no time in stamp")?`, tip: "None becomes your Err, and ? hands it straight back." },
+          { text: "let parts: Vec<&str> = time.split(':').collect();", tip: "the pieces between the colons, in a Vec. the type tells collect what to build." },
+          { text: "if parts.len() != 3 {", tip: "check before you index. parts[1] on a one-piece Vec would crash." },
+          { text: "return Err(format!(", tip: "an error you build yourself: Err holding a String that says what went wrong." },
+          { text: ".map_err(|e| e.to_string())", tip: "parse's own error isn't a String. map_err turns it into one, so it matches the Result you promised." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content:
+          "never unwrap a stamp ghost wrote. one garbled line would crash the hub. a bad stamp is an Err; the caller decides what to do with it.",
+      },
+
+      // Section 3: checked_sub
+      {
+        type: "text",
+        section: 3,
+        content:
+          "a Duration can never be negative. subtract a longer one from a shorter one with - and the program panics. checked_sub asks first: Some(difference) when there's time left, None when there isn't. that None is your expiry check — the type tells you the deadline's passed.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `use std::time::Duration;
+
+fn main() {
+    let deadline = Duration::from_secs(14 * 3600 + 30 * 60);   // 14:30
+    let now = Duration::from_secs(9 * 3600);                   // 09:00
+    match deadline.checked_sub(now) {
+        Some(left) => {
+            let mins = left.as_secs() / 60;
+            println!("{}h{:02}m left", mins / 60, mins % 60);  // 5h30m left
+        }
+        None => println!("too late"),
+    }
+}`,
+        hotspots: [
+          { text: "deadline.checked_sub(now)", tip: "Some(deadline - now), or None if now is already later." },
+          { text: "mins / 60", tip: "whole hours." },
+          { text: "mins % 60", tip: "the minutes left over after the hours." },
+          { text: "{:02}", tip: "pad to two digits with a zero: 2 prints as 02." },
+          { text: `None => println!("too late"),`, tip: "no negative durations — None is how rust says the time is up." },
+        ],
+      },
+
+      // Section 4: building a log string
+      {
+        type: "text",
+        section: 4,
+        content:
+          "to build text line by line, start with String::new() and push_str each piece. zip walks the events beside their stamps. measure every stamp from the first one.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `fn main() {
+    let names = ["alpha", "bravo"];
+    let mins = [0, 17];
+    let mut out = String::new();
+    for (name, m) in names.iter().zip(mins) {
+        out.push_str(&format!("[+{}m] {}\\n", m, name));
+    }
+    print!("{}", out);
+}
+// [+0m] alpha
+// [+17m] bravo`,
+        hotspots: [
+          { text: "let mut out = String::new();", tip: "an empty, growable String." },
+          { text: "names.iter().zip(mins)", tip: "each name beside its number." },
+          { text: "out.push_str(&format!(", tip: "format! builds a String, & lends it to push_str, which copies it onto the end." },
+          { text: "print!", tip: "no ln: the text already ends each line itself." },
+        ],
+      },
+
+      // Section 5: recap
+      {
+        type: "text",
+        section: 5,
+        content:
+          "habits for this page. a bad stamp is an Err — map_err and ok_or, then ?. split_once for two halves. checked_sub is the expiry check; don't compare and subtract twice. {:02} pads. call the parser you wrote instead of splitting again. ask is_empty(), not len() == 0. and when you're writing real software with real calendars: chrono. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "time of day = a Duration since midnight." },
+      {
+        type: "code",
+        section: 0,
+        content: `clock: Duration::from_secs(h * 3600 + m * 60 + s)`,
+      },
+      { type: "text", section: 1, content: "every failure is an Err, never a crash." },
+      {
+        type: "code",
+        section: 1,
+        content: `let (date, time) = s.split_once(' ').ok_or("no space")?;
+let n = piece.parse::<u64>().map_err(|e| e.to_string())?;`,
+      },
+      { type: "text", section: 2, content: "checked_sub: Some(left) or None — expired." },
+      {
+        type: "code",
+        section: 2,
+        content: `match dead.clock.checked_sub(now.clock) {
+    Some(left) => { /* format it */ }
+    None => "EXPIRED".to_string(),
+}`,
+      },
+    ],
+  },
+
+  "chapter-11": {
+    title: "JSON, RESULTS & THE WIRE",
+    subtitle: "REEVES · WHAT CROSSED THE WIRE IS A CLAIM",
+    blocks: [
+      // Section 0: scaffold
+      {
+        type: "text",
+        section: 0,
+        content:
+          "folded small, for the uplink closet. ferryman's manifest is out on the relay. bring the terminal up first.",
+      },
+      {
+        type: "code",
+        section: 0,
+        content: `fn main() {
+    println!("Hello World");
+}`,
+      },
+      {
+        type: "text",
+        section: 0,
+        content:
+          "real rust reads json with the serde and serde_json crates, and talks http with reqwest. this terminal has no crates, so it ships two small modules that copy their shape: json.rs and relay.rs. you plug each in the way you plugged in cellblock: mod json; at the top.",
+      },
+
+      // Section 1: json::Value
+      {
+        type: "text",
+        section: 1,
+        content:
+          "json::from_str(text) reads json into a json::Value — or an Err saying what was broken. look inside a Value with square brackets: v[\"address\"] for a key, v[0] for a list item. a key that isn't there gives Null, never a crash. then ask what you've got: as_str() is Some(&str) for text and None for anything else.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `mod json;
+
+fn main() {
+    let v = json::from_str("{\\"name\\":\\"FERRYMAN\\",\\"age\\":40}").unwrap();
+    println!("{:?}", v["name"].as_str());   // Some("FERRYMAN")
+    println!("{:?}", v["age"].as_str());    // None — it's a number
+    println!("{:?}", v["ship"].as_str());   // None — no such key
+    println!("{}", json::from_str("{\\"name\\":").is_err());  // true
+}`,
+        hotspots: [
+          { text: "mod json;", tip: "plug in the shipped json.rs. its functions are json::from_str and friends." },
+          { text: "json::from_str(", tip: "text in, Result<json::Value, String> out. unwrap is fine here only because this text is ours, typed by hand." },
+          { text: `v["name"].as_str()`, tip: "look up a key, then ask for text. Some when it's there and is text." },
+          { text: `v["ship"].as_str()`, tip: "a missing key is Null, and Null isn't text: None. nothing crashes." },
+        ],
+      },
+
+      // Section 2: mapping into your own struct
+      {
+        type: "text",
+        section: 2,
+        content:
+          "a Value is a claim. a struct is something you checked. map each field across with ok_or: a missing or wrong-typed field becomes an Err, and ? sends it back. one problem: the json key is type, and type is a rust keyword — it can't be a field name. call the field kind; your mapping joins the two. with serde you'd write #[serde(rename = \"type\")] above the field to do the same.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `mod json;
+
+struct Crew {
+    role: String,
+    name: String,
+}
+
+fn crew_from(v: &json::Value) -> Result<Crew, String> {
+    Ok(Crew {
+        role: v["type"].as_str().ok_or("missing type")?.to_string(),
+        name: v["name"].as_str().ok_or("missing name")?.to_string(),
+    })
+}`,
+        hotspots: [
+          { text: "role: String,", tip: "the json calls it type. the struct can't, so it calls it something that says what it means." },
+          { text: `v["type"].as_str().ok_or("missing type")?`, tip: "Some(text) opens to the text; None becomes Err(\"missing type\") and leaves the function." },
+          { text: ".to_string()", tip: "as_str borrows from the Value. to_string makes a String the struct owns." },
+          { text: "-> Result<Crew, String>", tip: "a Crew, or the reason there isn't one." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        important: true,
+        content:
+          "never unwrap data that came over a network. vasik owns this one. an unwrap is a crash he can trigger whenever he likes.",
+      },
+
+      // Section 3: arrays, bools, nesting
+      {
+        type: "text",
+        section: 3,
+        content:
+          "json nests, and so do structs: a struct field can hold another struct, or a Vec of them. index twice to reach inside — v[\"contact\"][\"name\"]. as_array() is Some(&Vec<json::Value>) for a list; loop it and map each item. as_bool() is Some(true), Some(false), or None. write the mapping for one item once, and call it from everywhere that needs it.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `fn crew_list(v: &json::Value) -> Result<Vec<Crew>, String> {
+    let mut crew = Vec::new();
+    for item in v["ship"]["crew"].as_array().ok_or("missing crew")? {
+        crew.push(crew_from(item)?);
+    }
+    Ok(crew)
+}`,
+        hotspots: [
+          { text: `v["ship"]["crew"]`, tip: "into ship, then into its crew. missing anywhere along the way: Null." },
+          { text: ".as_array()", tip: "Some(the items) for a json list." },
+          { text: "crew.push(crew_from(item)?);", tip: "the one-item mapping, reused. a bad item stops the whole read with its Err." },
+        ],
+      },
+
+      // Section 4: relay::get + status
+      {
+        type: "text",
+        section: 4,
+        content:
+          "relay::get(url) is a Result<relay::Response, String>, shaped like reqwest's. an Err means no server answered at all. a server that answers — even 503, service unavailable — is Ok. that is not success. check resp.status() yourself: 200 means here's your page. resp.text() hands over the body as a String and uses the response up, so read the status first.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `mod relay;
+
+fn page(url: &str) -> Result<String, String> {
+    let resp = relay::get(url)?;
+    if resp.status() != 200 {
+        return Err(format!("relay returned {}", resp.status()));
+    }
+    Ok(resp.text())
+}`,
+        hotspots: [
+          { text: "relay::get(url)?", tip: "no answer at all: the Err goes straight back." },
+          { text: "resp.status() != 200", tip: "an answer isn't a yes. 503 is the server saying no." },
+          { text: "Ok(resp.text())", tip: "only now is the body worth reading." },
+        ],
+      },
+
+      // Section 5: validation
+      {
+        type: "text",
+        section: 5,
+        content:
+          "when a check has nothing to hand back, its Result holds the empty value: Result<(), String>. Ok(()) says clean. Err says why not. iter().any(...) runs a closure on each item and is true the moment one matches. {:?} prints a String the debug way — in double quotes, odd characters escaped — so a log shows exactly what crossed the wire.",
+      },
+      {
+        type: "code",
+        section: 5,
+        content: `fn check_dock(dock: &str, open: &[&str]) -> Result<(), String> {
+    if open.iter().any(|d| dock.contains(d)) {
+        return Ok(());
+    }
+    Err(format!("dock {:?} is closed", dock))
+}
+
+fn main() {
+    println!("{:?}", check_dock("Dock 4, North", &["Dock 4"]));  // Ok(())
+    println!("{:?}", check_dock("Dock 9", &["Dock 4"]));         // Err("dock \\"Dock 9\\" is closed")
+}`,
+        hotspots: [
+          { text: "-> Result<(), String>", tip: "nothing to return when it's fine — just whether, and why not." },
+          { text: "open.iter().any(|d| dock.contains(d))", tip: "is any open dock named in this address? stops at the first yes." },
+          { text: "return Ok(());", tip: "clean. () is the empty value." },
+          { text: `format!("dock {:?} is closed", dock)`, tip: "{:?} puts the text in quotes, exactly as it arrived." },
+        ],
+      },
+
+      // Section 6: recap
+      {
+        type: "text",
+        section: 6,
+        content:
+          "habits for this page. no unwrap near the wire — ok_or and ?. rename the field, don't escape the keyword. one function maps one location. read every flag; assume nothing. status before body. any() over a flag in a loop. {:?} for anything you're quoting from outside. and check against the list you trust, not the tamper you've already seen. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "a Value is a claim. map it field by field, Err on anything missing." },
+      {
+        type: "code",
+        section: 0,
+        content: `let v = json::from_str(data)?;
+kind: v["type"].as_str().ok_or("missing type")?.to_string(),`,
+      },
+      { type: "text", section: 1, content: "a 503 is Ok. check the status." },
+      {
+        type: "code",
+        section: 1,
+        content: `let resp = relay::get(url)?;
+if resp.status() != 200 {
+    return Err(format!("relay returned {}", resp.status()));
+}`,
+      },
+      { type: "text", section: 2, content: "clean is Ok(()), tampered is Err with the address quoted." },
+      {
+        type: "code",
+        section: 2,
+        content: `if safe.iter().any(|d| loc.address.contains(d)) {
+    return Ok(());
+}`,
+      },
+    ],
+  },
+
+  "boss-04": {
+    title: "CODE THAT LIES",
+    subtitle: "REEVES · IT COMPILES. IT'S STILL WRONG.",
+    blocks: [
+      // Section 0: the duel
+      {
+        type: "text",
+        section: 0,
+        content:
+          "the last page i had time to write. vasik has your route compiler, and he's put four sabotages in it. in rust that feels impossible — the compiler catches so much. it doesn't catch these. every one compiles clean, and runs, and does something other than what it says. left is his program. right is your copy. the doors open when the route prints clean.",
+      },
+      {
+        type: "text",
+        section: 0,
+        important: true,
+        content: "run it, read what it prints, then read the code again asking why. the output is the witness.",
+      },
+
+      // Section 1: lie one — an unwrap on None
+      {
+        type: "text",
+        section: 1,
+        content:
+          "the first lie crashes. a field that should hold a map is an Option, set to None. as_mut().unwrap() reaches in for the map anyway — and unwrap on None panics. the compiler allowed it because unwrap is a promise you make: there will be something here. vasik made the promise and broke it.",
+      },
+      {
+        type: "code",
+        section: 1,
+        content: `use std::collections::HashMap;
+
+struct Badge {
+    doors: Option<HashMap<String, bool>>,
+}
+
+fn main() {
+    let mut b = Badge { doors: None };
+    b.doors.as_mut().unwrap().insert("east".to_string(), true);
+}
+// thread 'main' panicked at ... called \`Option::unwrap()\` on a \`None\` value`,
+        hotspots: [
+          { text: "doors: Option<HashMap<String, bool>>", tip: "maybe a map, maybe nothing. Option makes you say which." },
+          { text: "Badge { doors: None }", tip: "the cause: nothing where a map should be." },
+          { text: "b.doors.as_mut().unwrap()", tip: "the crash. it happens here, far from the line that caused it. read the panic, then go find who wrote None." },
+        ],
+      },
+      {
+        type: "text",
+        section: 1,
+        content:
+          "when you see unwrap, ask: who promised this is Some? follow it back to where the value was built.",
+      },
+
+      // Section 2: lie two — a method that changes a copy
+      {
+        type: "text",
+        section: 2,
+        content:
+          "the second lie is quiet. a small struct marked #[derive(Clone, Copy)] is copied every time it's passed by value — like a number. a method that takes mut self, not &mut self, gets its own copy. it changes the copy, and the copy is thrown away when the method ends. the original never moves. it compiles because changing your own copy is perfectly legal.",
+      },
+      {
+        type: "code",
+        section: 2,
+        content: `#[derive(Clone, Copy)]
+struct Trips(u32);
+
+impl Trips {
+    fn add(mut self) {
+        self.0 += 1;
+    }
+}
+
+fn main() {
+    let t = Trips(0);
+    t.add();
+    t.add();
+    println!("{}", t.0);  // 0
+}`,
+        hotspots: [
+          { text: "#[derive(Clone, Copy)]", tip: "derive writes code for you. Copy means: hand this over by copying it, silently, every time." },
+          { text: "fn add(mut self)", tip: "self by value — a fresh copy. mut only lets the method change that copy." },
+          { text: "self.0 += 1;", tip: "the copy goes up by one, then vanishes." },
+          { text: `println!("{}", t.0);  // 0`, tip: "the symptom: a count that never counts." },
+        ],
+      },
+      {
+        type: "text",
+        section: 2,
+        content:
+          "the tell is in the signature. a method that's meant to change the value it was called on borrows it: &mut self. self alone means it got its own.",
+      },
+
+      // Section 3: lie three — one shared slot read late
+      {
+        type: "text",
+        section: 3,
+        content:
+          "the third lie repeats itself. there's one shared slot — an Arc<Mutex<...>> — and a loop that writes the next item into it, then starts a thread that reads it a little later. by the time the threads look, the loop has finished and the slot holds the last item. every thread reports the same thing. rust is satisfied: every read goes through the lock. the data is safe. the logic is not.",
+      },
+      {
+        type: "code",
+        section: 3,
+        content: `use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    let names = ["north", "south", "east"];
+    let slot = Arc::new(Mutex::new(""));
+    let mut handles = Vec::new();
+    for n in names {
+        *slot.lock().unwrap() = n;
+        let slot = Arc::clone(&slot);
+        handles.push(thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            println!("{}", slot.lock().unwrap());
+        }));
+    }
+    for h in handles {
+        h.join().unwrap();
+    }
+}
+// east
+// east
+// east`,
+        hotspots: [
+          { text: `let slot = Arc::new(Mutex::new(""));`, tip: "one slot, shared by every thread." },
+          { text: "*slot.lock().unwrap() = n;", tip: "the loop overwrites the slot each time round." },
+          { text: "let slot = Arc::clone(&slot);", tip: "a handle on the SAME slot. not a copy of what's in it now." },
+          { text: "thread::sleep(Duration::from_millis(20));", tip: "by the time the thread wakes, the loop is long done." },
+        ],
+      },
+      {
+        type: "text",
+        section: 3,
+        content:
+          "a thread should carry its own copy of what it needs, moved in when it starts. a handle on something shared is a promise that someone else won't change it in the meantime.",
+      },
+
+      // Section 4: lie four — handles never joined
+      {
+        type: "text",
+        section: 4,
+        content:
+          "the fourth lie goes missing. thread::spawn hands back a JoinHandle, and dropping it doesn't wait for anything — the thread keeps running on its own. if main reads the results before the threads have written them, the results are empty. sometimes. how often depends on timing, which is the worst kind of bug: it passes on your machine.",
+      },
+      {
+        type: "code",
+        section: 4,
+        content: `use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+fn main() {
+    let done = Arc::new(Mutex::new(Vec::new()));
+    for i in 0..3 {
+        let done = Arc::clone(&done);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(20));
+            done.lock().unwrap().push(i);
+        });
+    }
+    println!("{:?}", done.lock().unwrap());  // [] — nobody waited
+}`,
+        hotspots: [
+          { text: "thread::spawn(move || {", tip: "the handle it returns is thrown away on the spot." },
+          { text: `println!("{:?}", done.lock().unwrap());`, tip: "main reads straight away. the threads are still asleep." },
+        ],
+      },
+      {
+        type: "text",
+        section: 4,
+        content: "the contract from chapter 8 still holds: keep every handle, join every one before you read what they wrote.",
+      },
+
+      // Section 5: how to hunt
+      {
+        type: "text",
+        section: 5,
+        content:
+          "how to hunt. run first. a panic names its line — start there and walk back. a number that's too small usually means something changed a copy. the same value repeated usually means a shared slot. something missing usually means somebody didn't wait. fix one, run again, read again. four lies, one at a time. — e.r.",
+      },
+    ],
+
+    notesBlocks: [
+      { type: "text", section: 0, important: true, content: "it compiles is not it works. run it, read the output." },
+      { type: "text", section: 1, content: "unwrap on None panics. who promised it was Some?" },
+      {
+        type: "code",
+        section: 1,
+        content: `x.as_mut().unwrap()   // crashes if x is None`,
+      },
+      { type: "text", section: 2, content: "self by value on a Copy type changes a copy. &mut self changes the real one." },
+      {
+        type: "code",
+        section: 2,
+        content: `fn add(mut self)   // a copy
+fn add(&mut self)  // the original`,
+      },
+      { type: "text", section: 3, content: "one shared slot read late = the same value everywhere. move each thread its own." },
+      { type: "text", section: 4, content: "a dropped JoinHandle waits for nothing. keep them, join them." },
     ],
   },
 };

@@ -6,6 +6,7 @@
 // so keep them narrow — a catch-all would hide the diff).
 
 import type { StepBank } from "./types";
+import { JAVASCRIPT_ACT4_BANKS } from "./javascript-act4";
 
 // ── Helpers ──
 
@@ -3001,4 +3002,5 @@ export const JAVASCRIPT_BANKS: Record<string, StepBank> = {
   "chapter-09:hail": ch09HailBank,
   "chapter-09:first": ch09FirstBank,
   "chapter-09:timeout": ch09TimeoutBank,
+  ...JAVASCRIPT_ACT4_BANKS,
 };

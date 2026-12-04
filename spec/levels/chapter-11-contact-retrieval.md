@@ -340,3 +340,12 @@ Every error path in this chapter is a story beat: corrupt frames (dropped packet
 ### Validation callback and foreshadow
 
 `validateLocation` reuses ch04.3's `strings.Contains` in a security posture. It's deliberately the same muscle the player will use for input sanitization in ch17 and origin checks in ch23 — the "never trust the wire" thread starts here.
+
+## Build Notes (Nov 2026)
+
+Built in Go, Python, JavaScript and Rust (`docs/act-4-plan.md`). Deltas from the text above:
+
+- **No sockets on the Go Playground.** `httptest.NewServer` times out there (verified), so the harness swaps `http.DefaultTransport` for an in-memory relay (`relayNet`, one `httptest.NewRecorder` per request). The player's `http.Get` → status → `defer Close` → `io.ReadAll` code is unchanged; they still import `net/http/httptest` because the harness uses it. URLs: `http://relay.dead-drop/ferryman` (200) and `http://relay.offline/ferryman` (503). Python, JavaScript and Rust import a shipped `relay` module serving the same routes (requests / fetch / reqwest-blocking shaped).
+- **Fixed rejection lines.** `corrupt frame rejected` and `dead relay rejected` print as fixed text, not `err != nil` booleans, so every language matches byte for byte.
+- **Step 4 fetches the live manifest** (primary already rewritten to District 4) and validates every location, then a direct `pier` check against `["Pier 9"]`. The error message uses a plain ASCII hyphen (`- possible tamper`) — every expected output must be typeable.
+- The trusted-branch third JSON level (`escrow`) is not built; branches retune timing only. Save key 19.

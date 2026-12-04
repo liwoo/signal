@@ -222,3 +222,12 @@ Sharp players may know `range` variables became per-iteration in Go 1.22 and thi
 ### Boss format ledger
 
 Lockmaster: combat. Relay Interceptor: data waves. Vasik I: syntax-forward debugging. Kira: judgment. **Vasik II: semantic debugging under a shrinking map.** Next (Vasik III) abandons debugging entirely for a live race — each Vasik encounter removes a safety net.
+
+## Build Notes (Nov 2026)
+
+Built in all four languages as `DebugDuelBoss` (`src/components/boss/duel/`), rules in `src/lib/game/debug-duel.ts`, programs in `src/data/challenges/boss-04.ts`; preview `/dev/vasik?lang=…`. Deltas:
+
+- **Cold open.** Terminal 1 (boss-02) isn't built, so Vasik introduces himself ("We haven't been introduced, Ms. Chen…") and **The Offer** (gated on `vasik_rattled`) is not shown. Both return when T1 lands.
+- **Per-language sabotages** (each verified stage by stage on the real runtime — `debug-duel.test.ts`): Python `self.weights = None` / `add_hop` bumps a local copy / tasks read a hoisted `cur` / `asyncio.gather` never awaited; JavaScript `this.weights = null` / `let { hops } = this; hops++` / hoisted `cur` read after `await` / `Promise.all` never awaited; Rust `weights: None` + `unwrap()` / `#[derive(Clone, Copy)] HopCount` with `bump(mut self)` / one shared `Arc<Mutex<Node>>` slot read after a sleep / `JoinHandle`s never joined.
+- **Diagnosis.** Each run is judged bug by bug from its output; Go's two goroutine bugs also need a static confirmation (Add before launch; the goroutine no longer reads a hoisted `cur`) so a lucky schedule can't clear them. Cutting the route logic out is tampering, not a win.
+- **Retry** restarts from Vasik's program at 100s (doors reset). No energy drop. Study pace: no clock, no seals. Save key 20.

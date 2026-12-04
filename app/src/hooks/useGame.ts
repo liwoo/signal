@@ -91,6 +91,7 @@ const SPEAKER_MSG_TYPE: Record<NonNullable<TimedEvent["speaker"]>, ChatMsg["type
   KIRA: "kira",
   REEVES: "reeves",
   GHOST: "ghost",
+  VASIK: "vasik",
 };
 
 const STEP_TIME_REWARD_SECONDS = 30;

@@ -562,6 +562,282 @@ describe("chapter-09:timeout", () => {
   });
 });
 
+// ══════════════════════════════════════════════════════
+//  Act IV
+// ══════════════════════════════════════════════════════
+
+describe("chapter-10:scaffold", () => {
+  it("js_single_statement", () => {
+    follows("js_single_statement", `console.log("Hello World");`);
+    breaks("js_single_statement", `const tap = "Hello World";\nconsole.log(tap);`);
+    irrelevant("js_single_statement", `const x = 1;`);
+  });
+});
+
+describe("chapter-10:lock", () => {
+  const LOCK = SOLUTIONS.javascript["chapter-10:lock"];
+  const READ_OUTSIDE = LOCK.replace(
+    "const write = this.queue.then(async () => {\n      const page = this.entries;",
+    "const page = this.entries;\n    const write = this.queue.then(async () => {",
+  );
+  const NO_QUEUE = `const wire = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+class SensorLog {
+  entries = [];
+
+  async record(entry) {
+    const page = this.entries;
+    await wire();
+    this.entries = [...page, entry];
+  }
+}`;
+
+  it("js_lock_whole_section", () => {
+    follows("js_lock_whole_section", LOCK);
+    breaks("js_lock_whole_section", READ_OUTSIDE);
+    irrelevant("js_lock_whole_section", NO_QUEUE);
+  });
+
+  it("js_queue_stored", () => {
+    follows("js_queue_stored", LOCK);
+    breaks("js_queue_stored", LOCK.replace("    this.queue = write;\n", ""));
+    irrelevant("js_queue_stored", NO_QUEUE);
+  });
+
+  it("js_return_write", () => {
+    follows("js_return_write", LOCK);
+    breaks("js_return_write", LOCK.replace("    return write;\n", ""));
+    irrelevant("js_return_write", NO_QUEUE);
+  });
+
+  it("doesn't mistake a call for the method", () => {
+    irrelevant("js_return_write", `log.record("x");\nconst a = { then() {} };`);
+  });
+});
+
+describe("chapter-10:sweep", () => {
+  const SWEEP = SOLUTIONS.javascript["chapter-10:sweep"];
+  const SERIAL = `async function sweep(log, sensors) {
+  for (let id = 1; id <= sensors; id++) {
+    await log.record("sensor " + (id < 10 ? "0" + id : id) + ": clear");
+  }
+  await Promise.all([]);
+}`;
+
+  it("js_sweep_all_at_once", () => {
+    follows("js_sweep_all_at_once", SWEEP);
+    breaks("js_sweep_all_at_once", SERIAL);
+    irrelevant("js_sweep_all_at_once", SOLUTIONS.javascript["chapter-10:lock"]);
+  });
+
+  it("js_pad_start", () => {
+    follows("js_pad_start", SWEEP);
+    breaks("js_pad_start", SERIAL);
+    irrelevant("js_pad_start", `async function sweep(log, sensors) {}`);
+  });
+});
+
+describe("chapter-10:snapshot", () => {
+  const SNAP = SOLUTIONS.javascript["chapter-10:snapshot"];
+
+  it("js_snapshot_copy", () => {
+    follows("js_snapshot_copy", SNAP);
+    follows("js_snapshot_copy", SNAP.replace("[...this.entries].sort()", "this.entries.slice().sort()"));
+    breaks("js_snapshot_copy", SNAP.replace("[...this.entries].sort()", "this.entries.sort()"));
+    breaks("js_snapshot_copy", SNAP.replace("[...this.entries].sort()", "this.entries"));
+    irrelevant("js_snapshot_copy", SOLUTIONS.javascript["chapter-10:lock"]);
+  });
+
+  it("js_snapshot_no_await", () => {
+    follows("js_snapshot_no_await", SNAP);
+    breaks("js_snapshot_no_await", SNAP.replace("snapshot() {\n    return", "async snapshot() {\n    await this.queue;\n    return"));
+    irrelevant("js_snapshot_no_await", SOLUTIONS.javascript["chapter-10:lock"]);
+  });
+});
+
+describe("chapter-10:pulse", () => {
+  const PULSE = SOLUTIONS.javascript["chapter-10:pulse"];
+
+  it("js_atomics_not_plusplus", () => {
+    follows("js_atomics_not_plusplus", PULSE);
+    breaks("js_atomics_not_plusplus", PULSE.replace("Atomics.add(total, 0, 1);", "total[0]++;"));
+    breaks("js_atomics_not_plusplus", PULSE.replace("Atomics.add(total, 0, 1);", "Atomics.add(total, 0, 1);\n          total[0] += 0;"));
+    irrelevant("js_atomics_not_plusplus", SOLUTIONS.javascript["chapter-10:snapshot"]);
+  });
+
+  it("js_no_lock_for_counter", () => {
+    follows("js_no_lock_for_counter", PULSE);
+    breaks("js_no_lock_for_counter", PULSE.replace("        await wire();\n        for (let r", "        await log.queue;\n        for (let r"));
+    irrelevant("js_no_lock_for_counter", SOLUTIONS.javascript["chapter-10:snapshot"]);
+  });
+});
+
+describe("chapter-10.2:scaffold", () => {
+  it("js_quotes_for_plain_text", () => {
+    follows("js_quotes_for_plain_text", `console.log("Hello World");`);
+    breaks("js_quotes_for_plain_text", "console.log(`Hello World`);");
+    irrelevant("js_quotes_for_plain_text", `const n = 1;`);
+  });
+});
+
+describe("chapter-10.2:parse", () => {
+  const PARSE = SOLUTIONS.javascript["chapter-10.2:parse"];
+  const BARE = `function parseGhostTime(s) {\n  return new Date(s);\n}`;
+
+  it("js_utc_stamp", () => {
+    follows("js_utc_stamp", PARSE);
+    follows("js_utc_stamp", "function parseGhostTime(s) {\n  return new Date(`${s.replace(\" \", \"T\")}Z`);\n}");
+    breaks("js_utc_stamp", PARSE.replace(' + "Z"', ""));
+    irrelevant("js_utc_stamp", `function parseGhostTime(s) {\n  return s;\n}`);
+  });
+
+  it("js_check_invalid_date", () => {
+    follows("js_check_invalid_date", PARSE);
+    breaks("js_check_invalid_date", BARE);
+    irrelevant("js_check_invalid_date", `console.log("Hello World");`);
+  });
+
+  it("js_throw_new_error", () => {
+    follows("js_throw_new_error", PARSE);
+    breaks("js_throw_new_error", PARSE.replace("throw new Error(`bad stamp: ${s}`);", 'throw new Error("bad stamp");'));
+    irrelevant("js_throw_new_error", BARE);
+  });
+});
+
+describe("chapter-10.2:deadline", () => {
+  const DEADLINE = SOLUTIONS.javascript["chapter-10.2:deadline"];
+
+  it("js_new_date_no_mutate", () => {
+    follows("js_new_date_no_mutate", DEADLINE);
+    breaks("js_new_date_no_mutate", DEADLINE.replace(
+      "return new Date(breach.getTime() + hours * HOUR);",
+      "const d = new Date(breach);\n  breach.setUTCHours(breach.getUTCHours() + hours);\n  return d;",
+    ));
+    irrelevant("js_new_date_no_mutate", SOLUTIONS.javascript["chapter-10.2:parse"]);
+  });
+
+  it("js_named_ms", () => {
+    follows("js_named_ms", DEADLINE);
+    breaks("js_named_ms", DEADLINE.replace("3_600_000", "3600000"));
+    irrelevant("js_named_ms", SOLUTIONS.javascript["chapter-10.2:parse"]);
+  });
+});
+
+describe("chapter-10.2:log", () => {
+  const LOG = SOLUTIONS.javascript["chapter-10.2:log"];
+
+  it("js_floor_minutes", () => {
+    follows("js_floor_minutes", LOG);
+    breaks("js_floor_minutes", LOG.replace("Math.floor((parseGhostTime", "Math.round((parseGhostTime"));
+    irrelevant("js_floor_minutes", SOLUTIONS.javascript["chapter-10.2:deadline"]);
+  });
+
+  it("js_reuse_parser", () => {
+    follows("js_reuse_parser", LOG);
+    breaks("js_reuse_parser", LOG.replace("parseGhostTime(times[i]).getTime()", 'new Date(times[i].replace(" ", "T") + "Z").getTime()'));
+    irrelevant("js_reuse_parser", SOLUTIONS.javascript["chapter-10.2:deadline"]);
+  });
+});
+
+describe("chapter-11:scaffold", () => {
+  it("js_no_glued_text", () => {
+    follows("js_no_glued_text", `console.log("Hello World");`);
+    breaks("js_no_glued_text", `console.log("Hello " + "World");`);
+    irrelevant("js_no_glued_text", `const a = 1;`);
+  });
+});
+
+describe("chapter-11:location", () => {
+  const LOC = SOLUTIONS.javascript["chapter-11:location"];
+
+  it("js_pick_fields", () => {
+    follows("js_pick_fields", LOC);
+    breaks("js_pick_fields", `function parseLocation(text) {\n  return JSON.parse(text);\n}`);
+    breaks("js_pick_fields", `function parseLocation(text) {\n  const data = JSON.parse(text);\n  return data;\n}`);
+    breaks("js_pick_fields", `function parseLocation(text) {\n  const data = JSON.parse(text);\n  return { ...data, type: data.type, address: data.address };\n}`);
+    irrelevant("js_pick_fields", `function parseLocation(text) {\n  return { type: "", address: text };\n}`);
+  });
+
+  it("js_let_parse_throw", () => {
+    follows("js_let_parse_throw", LOC);
+    breaks("js_let_parse_throw", `function parseLocation(text) {
+  try {
+    const data = JSON.parse(text);
+    return { type: data.type, address: data.address };
+  } catch {
+    return { type: "", address: "" };
+  }
+}`);
+    irrelevant("js_let_parse_throw", `console.log("Hello World");`);
+  });
+});
+
+describe("chapter-11:manifest", () => {
+  const MAN = SOLUTIONS.javascript["chapter-11:manifest"];
+
+  it("js_map_locations", () => {
+    follows("js_map_locations", MAN);
+    breaks("js_map_locations", `function parseManifest(text) {
+  const data = JSON.parse(text);
+  const locations = [];
+  for (const l of data.contact.locations) locations.push({ type: l.type, address: l.address });
+  return { contact: { name: data.contact.name, locations }, verified: data.verified };
+}`);
+    irrelevant("js_map_locations", `function parseManifest(text) {\n  return JSON.parse(text);\n}`);
+  });
+
+  it("js_check_shape", () => {
+    follows("js_check_shape", MAN);
+    breaks("js_check_shape", MAN.replace(/\n  if \(!Array\.isArray[^\n]*/, ""));
+    irrelevant("js_check_shape", SOLUTIONS.javascript["chapter-11:location"]);
+  });
+});
+
+describe("chapter-11:fetch", () => {
+  const FETCH = SOLUTIONS.javascript["chapter-11:fetch"];
+  const UNCHECKED = FETCH.replace("  if (!res.ok) {\n    throw new Error(`relay returned ${res.status}`);\n  }\n", "");
+
+  it("js_check_res_ok", () => {
+    follows("js_check_res_ok", FETCH);
+    breaks("js_check_res_ok", UNCHECKED);
+    irrelevant("js_check_res_ok", SOLUTIONS.javascript["chapter-11:manifest"]);
+  });
+
+  it("js_read_body_once", () => {
+    follows("js_read_body_once", FETCH);
+    breaks("js_read_body_once", FETCH.replace("return parseManifest(await res.text());", "console.log(await res.text());\n  return parseManifest(await res.text());"));
+    irrelevant("js_read_body_once", SOLUTIONS.javascript["chapter-11:manifest"]);
+  });
+
+  it("js_status_in_error", () => {
+    follows("js_status_in_error", FETCH);
+    breaks("js_status_in_error", FETCH.replace("throw new Error(`relay returned ${res.status}`);", 'throw new Error("fetch failed");'));
+    irrelevant("js_status_in_error", UNCHECKED);
+  });
+});
+
+describe("chapter-11:validate", () => {
+  const VAL = SOLUTIONS.javascript["chapter-11:validate"];
+
+  it("js_throw_not_false", () => {
+    follows("js_throw_not_false", VAL);
+    breaks("js_throw_not_false", `function validateLocation(loc, safeDistricts) {\n  return safeDistricts.some((d) => loc.address.includes(d));\n}`);
+    irrelevant("js_throw_not_false", SOLUTIONS.javascript["chapter-11:fetch"]);
+  });
+
+  it("js_some_for_any", () => {
+    follows("js_some_for_any", VAL);
+    breaks("js_some_for_any", `function validateLocation(loc, safeDistricts) {
+  let found = false;
+  for (const d of safeDistricts) {
+    if (loc.address.includes(d)) found = true;
+  }
+  if (!found) throw new Error("tamper");
+}`);
+    irrelevant("js_some_for_any", `function validateLocation(loc, safeDistricts) {\n  throw new Error("no");\n}`);
+  });
+});
+
 describe("javascript zen · registry", () => {
   it("every step has at least one rule except the rewrite", () => {
     for (const [stepId, rules] of Object.entries(JAVASCRIPT_ZEN_RULES)) {

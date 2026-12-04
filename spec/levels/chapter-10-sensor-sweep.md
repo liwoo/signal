@@ -353,3 +353,11 @@ The playground runs GOMAXPROCS=1, so the naive counter and the unguarded append 
 - Locking around the *loop* in `sweep` (serializes the whole sweep — hold locks briefly, inside `Record`, not around the fan-out)
 - `atomic.AddInt64` for writes but a plain read at the end — still a race; pair with `LoadInt64`
 - Sorting `s.entries` in place inside `Snapshot` (mutates shared state as a side effect; sort the copy)
+
+## Build Notes (Nov 2026)
+
+Built in Go, Python, JavaScript and Rust (`docs/act-4-plan.md`). Deltas from the text above:
+
+- **Anti-alias check.** Step 3's harness mutates the first snapshot (`snap[0] = "sensor 00: TAMPERED"`) and prints a *second* snapshot — returning the live slice shows the tamper and fails. Step 4's harness runs a second `pulse(&recount, 3, 2500)` → `readings: 7500` so the count can't be hardcoded.
+- **Branches retune the clock only.** Trusted: timer 480s, rushes +15s, Kira on the channel. Rejected: timer 450s, rushes −10s, lockdown chatter. The "20 sensors / second wave" harder-code variant is not built — every language would need a second harness and expected output per step (`applyStoryBranch`, `src/lib/game/branch.ts`).
+- Save key `Challenge.chapter = 17`.

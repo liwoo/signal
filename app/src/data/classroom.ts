@@ -8,6 +8,10 @@ import { chapter07 } from "./challenges/chapter-07";
 import { chapter08 } from "./challenges/chapter-08";
 import { chapter09 } from "./challenges/chapter-09";
 import { boss03 } from "./challenges/boss-03";
+import { chapter10 } from "./challenges/chapter-10";
+import { chapter10_2 } from "./challenges/chapter-10.2";
+import { chapter11 } from "./challenges/chapter-11";
+import { boss04 } from "./challenges/boss-04";
 import { isChallengeAvailable } from "./challenges/realizations";
 import type { Challenge, LanguageId } from "@/types/game";
 
@@ -39,6 +43,10 @@ export const CLASSROOM_CHAPTERS: ClassroomChapter[] = [
   entry(chapter08),
   entry(chapter09),
   entry(boss03, true),
+  entry(chapter10),
+  entry(chapter10_2),
+  entry(chapter11),
+  entry(boss04, true),
 ];
 
 /** The chapters a student can play in `language` (unrealized chapters are Go-only). */

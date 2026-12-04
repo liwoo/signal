@@ -240,3 +240,11 @@ Step 3 iterates two slices in lockstep (`events[i]` and `times[i]`). This is a c
 ### Duration from subtraction — the core concept
 
 The entire chapter builds toward one idea: `time.Sub` returns a `time.Duration`, and duration has methods to extract human-readable components. Step 1 teaches parsing, Step 2 teaches subtraction + formatting, Step 3 combines both into a practical formatter. Each step builds on the last.
+
+## Build Notes (Nov 2026)
+
+Built in Go, Python, JavaScript and Rust (`docs/act-4-plan.md`). Deltas from the text above:
+
+- **`parseGhostTime` returns `(time.Time, error)`** — the `strconv.Atoi` shape — instead of printing inside the function. Harnesses reject a bad stamp (`15/03/2024 02:30`) and print a fixed `bad stamp rejected`, so no language's own error text is graded. Step 1 also formats a second time (`Mar 15, 3:10 PM`).
+- **The twist is in the data.** Step 3's log puts `floor 2 reached` at 06:15 → `[+225m]` — the three stolen hours the twist names. A second short log (`[+8m]` from 8.5 minutes, floored) and an empty log prevent hardcoding. Step 2 adds `deadline(breach, 8)` → `1h30m remaining`.
+- Level timer 420s (trusted 440s, rejected 400s; rush ±). Save key 18.

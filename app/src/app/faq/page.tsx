@@ -43,7 +43,7 @@ function faqs(): FAQItem[] {
     },
     {
       q: "Do Python, JavaScript and Rust go beyond Act I?",
-      a: "Yes. Every chapter built so far plays in all four languages, through Act III and the Kira boss, with more chapters arriving. Act I is free in all of them.",
+      a: "Yes. Every chapter built so far plays in all four languages, through Act IV and the Vasik duel, with more chapters arriving. Act I is free in all of them.",
     },
     {
       q: "How long does it take?",

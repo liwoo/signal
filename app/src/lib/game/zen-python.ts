@@ -1,5 +1,5 @@
 // ── Python Zen ──
-// Heuristic idiom coaching for the Python realizations of Acts I–III. Same shape as
+// Heuristic idiom coaching for the Python realizations of Acts I–IV. Same shape as
 // Go's rules in ./zen.ts: `check` passing earns the bonus and Maya's memory
 // jolt, failing earns a gentle suggestion. Based on `import this` (the zen of
 // python) and pep 8. Pure functions only.
@@ -1117,6 +1117,385 @@ const emptyIsFalsy: ZenRule = {
   suggestion: "`len(done) == 0` works, but an empty set is already false: `if not done:`. pep 8 prefers it.",
 };
 
+// ══════════════════════════════════════════════════════
+//  Act IV helpers
+// ══════════════════════════════════════════════════════
+
+/** Body of `def name` with strings kept (comments too) — same lines as the masked body. */
+function zenRawBody(code: string, name: string): string | null {
+  const masked = maskPy(code).split("\n");
+  const at = masked.findIndex((l) => l.match(PY_DEF)?.[3] === name);
+  return at === -1 ? null : blockAt(code.split("\n"), at);
+}
+
+/** Masked body of `class Name`, or null. */
+function zenClass(code: string, name: string): string | null {
+  const lines = maskPy(code).split("\n");
+  const re = new RegExp(`^\\s*class\\s+${name}\\b`);
+  const at = lines.findIndex((l) => re.test(l));
+  return at === -1 ? null : blockAt(lines, at);
+}
+
+/** `body` with the block opened by the first line matching `opener` cut out. */
+function zenOutside(body: string, opener: RegExp): string {
+  const lines = body.split("\n");
+  const at = lines.findIndex((l) => opener.test(l));
+  if (at === -1) return body;
+  const base = indentOf(lines[at]);
+  let end = at + 1;
+  while (end < lines.length && (!lines[end].trim() || indentOf(lines[end]) > base)) end++;
+  return [...lines.slice(0, at), ...lines.slice(end)].join("\n");
+}
+
+/** A class-level `name = [...]` / `{...}` / `call()` — state every instance would share. */
+function sharedClassState(classBody: string): boolean {
+  const lines = classBody.split("\n").filter((l) => l.trim());
+  if (lines.length === 0) return false;
+  const base = Math.min(...lines.map(indentOf));
+  return lines.some((l) => indentOf(l) === base && /^\s*\w+\s*(:[^=\n]*)?=(?!=)\s*(\[|\{|[\w.]+\s*\()/.test(l));
+}
+
+/** Every loop variable (statement or comprehension) that its loop never reads, other than `_`. */
+function unusedLoopVars(body: string): string[] {
+  const out: string[] = [];
+  const lines = body.split("\n");
+  lines.forEach((l, i) => {
+    const m = l.match(/^\s*for\s+(\w+)\s+in\b/);
+    if (m && m[1] !== "_" && !new RegExp(`\\b${m[1]}\\b`).test(blockAt(lines, i))) out.push(m[1]);
+  });
+  for (const m of body.matchAll(/[([]\s*([^()[\]\n]*(?:\([^()\n]*\))?[^()[\]\n]*?)\s+for\s+(\w+)\s+in\b/g)) {
+    if (m[2] !== "_" && !new RegExp(`\\b${m[2]}\\b`).test(m[1])) out.push(m[2]);
+  }
+  return out;
+}
+
+const NOT_EMPTY = (code: string) => code.trim().length > 0;
+
+// ── chapter-10:scaffold ──
+
+const noBackslash: ZenRule = {
+  id: "py_no_backslash",
+  principle: "brackets, not backslashes, for long lines",
+  isRelevant: NOT_EMPTY,
+  check: (code) => !maskPy(code).split("\n").some((l) => /\\\s*$/.test(l)),
+  bonusXP: 3,
+  jolt: "no backslashes hanging off the ends of lines. when a line runs long, python lets you break it inside brackets — pep 8 prefers that to a `\\` that breaks the moment a space sneaks in after it.",
+  suggestion: "a line ends in a backslash to carry on. pep 8 prefers breaking inside brackets — python keeps reading until the bracket closes, and nothing can hide after a trailing `\\`.",
+};
+
+// ── chapter-10:lock ──
+
+const lockSpansAwait: ZenRule = {
+  id: "py_lock_spans_await",
+  principle: "hold the lock across the await",
+  isRelevant: (code) => /^\s*async\s+with\b/m.test(zenFn(code, "record")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "record")!.body;
+    const inside = zenClause(body, /^\s*async\s+with\b/);
+    return /\bawait\b/.test(inside) && /self\s*\.\s*entries/.test(inside) && !/self\s*\.\s*entries/.test(zenOutside(body, /^\s*async\s+with\b/));
+  },
+  bonusXP: 15,
+  jolt: "...the read, the wait and the write all sit inside `async with self.lock:`. on one event loop nothing interrupts you except at an `await` — so the lock has to cover the await, and everything that trusts what was read before it. that's the whole critical section, and you drew its edges exactly.",
+  suggestion: "part of the read-wait-write sits outside the lock. the danger is the `await` — while record waits for the wire, another task can read the same old page. put the read, the await and the write all inside `async with self.lock:`.",
+};
+
+const stateInInit: ZenRule = {
+  id: "py_state_in_init",
+  principle: "instance state lives in __init__",
+  isRelevant: (code) => zenClass(code, "SensorLog") !== null,
+  check: (code) => {
+    const body = zenClass(code, "SensorLog")!;
+    return /^\s*def\s+__init__\s*\(/m.test(body) && !sharedClassState(body);
+  },
+  bonusXP: 10,
+  jolt: "`self.entries = []` inside `__init__`. every log you build gets its own list and its own lock. write `entries = []` up on the class line instead and python makes one list that every log shares — two sensor grids writing into the same page.",
+  suggestion: "a list or a lock written straight into the class body is shared by every instance — one list for every log. give each log its own in `__init__`: `self.entries = []`, `self.lock = asyncio.Lock()`.",
+};
+
+// ── chapter-10:sweep ──
+
+const sweepGather: ZenRule = {
+  id: "py_sweep_gather",
+  principle: "fan out, then wait once",
+  isRelevant: (code) => zenFn(code, "sweep") !== null,
+  check: (code) => {
+    const body = zenFn(code, "sweep")!.body;
+    return /\bgather\s*\(/.test(body) && !zenAwaitsInLoop(body);
+  },
+  bonusXP: 10,
+  jolt: "all ten records handed to `gather` at once — they really do race for the log, and the lock really does keep them in line. awaiting them one by one would have passed too, and proved nothing.",
+  suggestion: "awaiting each record in a loop runs them one after another — the lock never gets tested. hand them all to `asyncio.gather(*(...))` so the ten sensors write at the same moment.",
+};
+
+const formatSpecPad: ZenRule = {
+  id: "py_format_spec_pad",
+  principle: "let the format spec pad",
+  isRelevant: (code) => /sensor/.test(zenRawBody(code, "sweep") ?? ""),
+  check: (code) => /\{[^{}\n]*:0?2d?\}/.test(zenRawBody(code, "sweep")!),
+  bonusXP: 5,
+  jolt: "`{i:02d}` — the f-string pads the number itself. no `\"0\" + str(i)`, no special case for ten.",
+  suggestion: "padding the number by hand works, but the f-string can do it: `f\"sensor {i:02d}: clear\"` — two digits, zero-filled.",
+};
+
+// ── chapter-10:snapshot ──
+
+const sortedCopy: ZenRule = {
+  id: "py_sorted_copy",
+  principle: "sorted() hands back a new list",
+  isRelevant: (code) => zenFn(code, "snapshot") !== null,
+  check: (code) => {
+    const body = zenFn(code, "snapshot")!.body;
+    return /\breturn\s+sorted\s*\(/.test(body) || (/\bsorted\s*\(/.test(body) && !/\breturn\s+self\b/.test(body));
+  },
+  bonusXP: 15,
+  jolt: "...`sorted(self.entries)`. a brand-new list, built from the log and handed over — the log itself never leaves the class. the terminal tried to tamper with your copy and the next snapshot didn't even notice. kira's encoder handed out a window. you handed out a photograph.",
+  suggestion: "`sorted(self.entries)` builds a new list and leaves the log alone. `self.entries.sort()` then `return self.entries` rearranges the live log and hands it out for anyone to change.",
+};
+
+const readsDontMutate: ZenRule = {
+  id: "py_reads_dont_mutate",
+  principle: "reading never rearranges",
+  isRelevant: (code) => zenFn(code, "snapshot") !== null,
+  check: (code) => !/self\s*\.\s*\w+\s*\.\s*(sort|reverse|append|extend|clear|pop|insert|remove)\s*\(|self\s*\.\s*\w+\s*(\+|-)?=(?!=)/.test(zenFn(code, "snapshot")!.body),
+  bonusXP: 5,
+  jolt: "snapshot only reads. call it once or a hundred times and the log is exactly as it was — no side effect hiding in a getter.",
+  suggestion: "snapshot changes the log while reading it. a method that hands out data shouldn't rearrange it — sort a copy, never `self.entries`.",
+};
+
+// ── chapter-10:pulse ──
+
+const atomicStatement: ZenRule = {
+  id: "py_atomic_statement",
+  principle: "no await inside an update",
+  isRelevant: (code) => /\bawait\b/.test(zenFn(code, "pulse")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "pulse")!.body;
+    return /\+=\s*1\b/.test(body) && !/\]\s*=(?!=)\s*\w+\s*\+/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...`counter[\"total\"] += 1`, whole, with the pause after it. one event loop, one task at a time, and a task only steps aside at an `await` — so a line with no await in it can't be cut in half. no lock, no atomics. in python the question is never is this atomic. it's where's the await.",
+  suggestion: "the count reads the total, waits, then writes it back — every task reads the same number while the others wait. keep the update in one statement with no await inside: `counter[\"total\"] += 1`, then pause.",
+};
+
+const underscoreUnused: ZenRule = {
+  id: "py_underscore_unused",
+  principle: "`_` for a loop variable you never use",
+  isRelevant: (code) => /\bfor\s+\w+\s+in\b/.test(zenFn(code, "pulse")?.body ?? ""),
+  check: (code) => unusedLoopVars(zenFn(code, "pulse")!.body).length === 0,
+  bonusXP: 5,
+  jolt: "`for _ in range(readings)` — the underscore says out loud that the count matters and the number doesn't.",
+  suggestion: "a loop variable nobody reads. call it `_` — `for _ in range(readings)` — so the reader knows it's only counting.",
+};
+
+// ── chapter-10.2:scaffold ──
+
+const noStarImport: ZenRule = {
+  id: "py_no_star_import",
+  principle: "never import *",
+  isRelevant: NOT_EMPTY,
+  check: (code) => !/^\s*from\s+[\w.]+\s+import\s+\*/m.test(maskPy(code)),
+  bonusXP: 3,
+  jolt: "no `import *`. this chapter pulls `datetime` and `timedelta` out of a module — by name, so you always know where every name came from.",
+  suggestion: "`from x import *` dumps every name in a module into your file, and you can't tell where anything came from. name what you need: `from datetime import datetime, timedelta`.",
+};
+
+// ── chapter-10.2:parse ──
+
+const strptimeNotSlicing: ZenRule = {
+  id: "py_strptime_not_slicing",
+  principle: "parse against a format, don't slice",
+  isRelevant: (code) => zenFn(code, "parse_ghost_time") !== null,
+  check: (code) => {
+    const body = zenFn(code, "parse_ghost_time")!.body;
+    return /\bstrptime\s*\(/.test(body) && !/\w\s*\[\s*-?\d*\s*:\s*-?\d*\s*\]/.test(body) && !/\.\s*split\s*\(/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...`strptime` with one format string. you described what a good stamp looks like and let python check every stamp against it. slicing by position would have read `15/03/2024` as a year and called it fine. ghost's clock lies — your parser doesn't.",
+  suggestion: "cutting the stamp up by position trusts it to be well-formed. `datetime.strptime(s, \"%Y-%m-%d %H:%M:%S\")` checks every piece, and raises when it doesn't fit.",
+};
+
+const letItRaise: ZenRule = {
+  id: "py_let_it_raise",
+  principle: "errors should never pass silently",
+  isRelevant: (code) => zenFn(code, "parse_ghost_time") !== null,
+  check: (code) => {
+    const body = zenFn(code, "parse_ghost_time")!.body;
+    return !/^\s*except\b/m.test(body) && !/\breturn\s+None\b/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "no try, no except. a bad stamp raises and the caller hears about it. \"errors should never pass silently.\" a parser that returns None hands the caller a trap instead of an answer.",
+  suggestion: "catching the ValueError and returning None hides the bad stamp — the caller gets None and finds out later, somewhere worse. let strptime raise.",
+};
+
+// ── chapter-10.2:deadline ──
+
+const timedeltaMath: ZenRule = {
+  id: "py_timedelta_math",
+  principle: "add a duration, don't edit fields",
+  isRelevant: (code) => zenFn(code, "deadline") !== null,
+  check: (code) => {
+    const body = zenFn(code, "deadline")!.body;
+    return /\btimedelta\s*\(/.test(body) && !/\.\s*replace\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`breach + timedelta(hours=hours)`. the datetime does the calendar — past midnight, past the end of the month. bump the hour field yourself and twelve hours from a late breach is hour thirty.",
+  suggestion: "changing the hour field with `.replace(hour=...)` breaks the moment it passes midnight. add a duration: `breach + timedelta(hours=hours)`.",
+};
+
+const divmodSplit: ZenRule = {
+  id: "py_divmod",
+  principle: "divmod for quotient and remainder",
+  isRelevant: (code) => /%\s*60|\/\/\s*60|\bdivmod\s*\(/.test(zenFn(code, "time_remaining")?.body ?? ""),
+  check: (code) => /\bdivmod\s*\(/.test(zenFn(code, "time_remaining")!.body),
+  bonusXP: 5,
+  jolt: "`hours, minutes = divmod(total, 60)` — hours and the minutes left over, in one call, named as they land.",
+  suggestion: "`total // 60` and `total % 60` are one question asked twice. `hours, minutes = divmod(total, 60)` asks it once.",
+};
+
+// ── chapter-10.2:log ──
+
+const zipLog: ZenRule = {
+  id: "py_zip_log",
+  principle: "zip lists that go together",
+  isRelevant: (code) => /\bfor\b/.test(zenFn(code, "format_log")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "format_log")!.body;
+    return /\bzip\s*\(/.test(body) && !/\brange\s*\(\s*len\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "`zip(events, times)` — every event walks in with its own stamp. no index to drift out of line.",
+  suggestion: "indexing `times[i]` alongside `events` works, but `for event, stamp in zip(events, times):` hands you each pair directly.",
+};
+
+const joinLog: ZenRule = {
+  id: "py_join_log",
+  principle: "build a list, join once",
+  isRelevant: (code) => /\breturn\b/.test(zenFn(code, "format_log")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "format_log")!.body;
+    return /\.\s*join\s*\(/.test(body) && !/\+=\s*[rRbBfF]*["']/.test(body);
+  },
+  bonusXP: 5,
+  jolt: "lines collected in a list, glued once with `\"\".join(...)`. no string rebuilt from scratch on every pass.",
+  suggestion: "`text += line` builds a fresh string every time round. collect the lines in a list and `return \"\".join(lines)` at the end.",
+};
+
+// ── chapter-11:scaffold ──
+
+const noBuiltinShadow: ZenRule = {
+  id: "py_no_builtin_shadow",
+  principle: "don't reuse a builtin's name",
+  isRelevant: NOT_EMPTY,
+  check: (code) => !/^\s*(list|dict|str|int|float|bool|type|id|input|sum|max|min|len|map|filter|set|print|json)\s*=(?!=)/m.test(maskPy(code)),
+  bonusXP: 3,
+  jolt: "no variable named after a builtin. this chapter's json has a key called `type` — on a class it's a field and harmless, but as a plain variable it would hide python's own `type` for the rest of the file.",
+  suggestion: "a variable is named after one of python's builtins — after that line, the builtin is gone. pick another name.",
+};
+
+// ── chapter-11:location ──
+
+const requiredKeys: ZenRule = {
+  id: "py_required_keys",
+  principle: "required fields fail loud",
+  isRelevant: (code) => /\bjson\s*\.\s*loads\s*\(/.test(zenFn(code, "parse_location")?.body ?? ""),
+  check: (code) => !/\.\s*get\s*\(/.test(zenFn(code, "parse_location")!.body),
+  bonusXP: 10,
+  jolt: "`d[\"address\"]`, not `d.get(\"address\")`. a frame with no address raises a KeyError right here, at the door — instead of a Location with `None` for an address walking all the way to the safe house.",
+  suggestion: "`.get()` turns a missing field into `None` and keeps going. the address is required — `d[\"address\"]` raises the moment it's missing, where you can see it.",
+};
+
+const explicitFields: ZenRule = {
+  id: "py_explicit_fields",
+  principle: "map the fields you trust",
+  isRelevant: (code) => /\bjson\s*\.\s*loads\s*\(/.test(zenFn(code, "parse_location")?.body ?? ""),
+  check: (code) => !/\*\*/.test(zenFn(code, "parse_location")!.body),
+  bonusXP: 10,
+  jolt: "...`Location(type=d[\"type\"], address=d[\"address\"])`. you named every field you take from the wire. the network is vasik's — whatever extra he stuffs in the frame, your record only ever holds the two things you asked for.",
+  suggestion: "`Location(**d)` lets the frame decide which arguments get passed — one extra key and it crashes, or worse, lands somewhere you didn't expect. name the fields: `Location(type=d[\"type\"], address=d[\"address\"])`.",
+};
+
+// ── chapter-11:manifest ──
+
+const comprehensionBuild: ZenRule = {
+  id: "py_comprehension_build",
+  principle: "a comprehension builds the list",
+  isRelevant: (code) => /\bfor\b/.test(zenFn(code, "parse_manifest")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "parse_manifest")!.body;
+    return /\[[^\n]*\bfor\s+\w+\s+in\b/.test(body) && !/\.\s*append\s*\(/.test(body);
+  },
+  bonusXP: 10,
+  jolt: "one comprehension: a Location for every dict in the list. the shape of the line matches the shape of the json.",
+  suggestion: "an empty list and an append loop works, but `[Location(...) for x in c[\"locations\"]]` says it in one line.",
+};
+
+const dataclassTypes: ZenRule = {
+  id: "py_dataclass_types",
+  principle: "annotate what each field really holds",
+  isRelevant: (code) => zenClass(code, "Manifest") !== null && zenClass(code, "Contact") !== null,
+  check: (code) =>
+    /\bverified\s*:\s*bool\b/.test(zenClass(code, "Manifest")!) &&
+    /\blocations\s*:\s*(list|List)\s*\[\s*Location\s*\]/.test(zenClass(code, "Contact")!),
+  bonusXP: 5,
+  jolt: "`locations: list[Location]`, `verified: bool` — the annotations say what's really in there. anyone reading the class knows the shape of the manifest without opening the json.",
+  suggestion: "annotate fields with what they hold: `locations: list[Location]`, `verified: bool`. python won't enforce it, but every reader — and every editor — will use it.",
+};
+
+// ── chapter-11:fetch ──
+
+const withResponse: ZenRule = {
+  id: "py_with_response",
+  principle: "with closes what you open",
+  isRelevant: (code) => /\brelay\s*\.\s*get\s*\(/.test(zenFn(code, "fetch_manifest")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "fetch_manifest")!.body;
+    return /\bwith\s+relay\s*\.\s*get\s*\(/.test(body) || (/^\s*finally\s*:/m.test(body) && /\.\s*close\s*\(/.test(body));
+  },
+  bonusXP: 15,
+  jolt: "...`with relay.get(url) as resp:`. the response closes when the block ends — on the return, on the raise, any way out. a dead relay can't leave a connection hanging open for ghost to find.",
+  suggestion: "the response is never closed. open it with `with relay.get(url) as resp:` and python closes it on every way out of the block — the raise included.",
+};
+
+const statusFirst: ZenRule = {
+  id: "py_status_first",
+  principle: "check the status before the body",
+  isRelevant: (code) => /\bstatus_code\b|\.\s*ok\b/.test(zenFn(code, "fetch_manifest")?.body ?? ""),
+  check: (code) => {
+    const body = zenFn(code, "fetch_manifest")!.body;
+    const status = body.search(/\bstatus_code\b|\.\s*ok\b/);
+    const read = body.search(/\.\s*text\b|\.\s*json\s*\(/);
+    return read === -1 || status < read;
+  },
+  bonusXP: 5,
+  jolt: "the status first, the body after. a 503 never gets as far as the parser.",
+  suggestion: "the body is read before the status is checked. ask `resp.status_code` first — a dead relay's body isn't worth reading.",
+};
+
+// ── chapter-11:validate ──
+
+const raiseDontPrint: ZenRule = {
+  id: "py_raise_dont_print",
+  principle: "raise, don't print",
+  isRelevant: (code) => zenFn(code, "validate_location") !== null,
+  check: (code) => {
+    const body = zenFn(code, "validate_location")!.body;
+    return /\braise\b/.test(body) && !/\bprint\s*\(/.test(body);
+  },
+  bonusXP: 15,
+  jolt: "...validate only raises. it doesn't print, doesn't decide what happens next — it says clean or not, and why, and lets the caller choose. that's how a check stays usable: the same function guards the terminal, the route planner and the safe house.",
+  suggestion: "validate prints instead of raising — the caller can't tell a clean address from a tampered one. `raise ValueError(...)` and let whoever called you decide.",
+};
+
+const anyNotFlag: ZenRule = {
+  id: "py_any_not_flag",
+  principle: "any() instead of a flag",
+  isRelevant: (code) => /\bfor\b|\bany\s*\(/.test(zenFn(code, "validate_location")?.body ?? ""),
+  check: (code) => !/\b\w+\s*=(?!=)\s*(True|False)\b/.test(zenFn(code, "validate_location")!.body),
+  bonusXP: 5,
+  jolt: "no `found = False` flag to keep track of. `any(...)` asks the question in one go — is at least one safe district in this address.",
+  suggestion: "a `found = False` flag flipped inside a loop is `any(...)` written out longhand: `if any(d in loc.address for d in safe_districts): return`.",
+};
+
 // ── Registry ──
 
 export const PYTHON_ZEN_RULES: Record<string, ZenRule[]> = {
@@ -1147,4 +1526,18 @@ export const PYTHON_ZEN_RULES: Record<string, ZenRule[]> = {
   "chapter-09:hail": [hailPlainDef, msToSeconds],
   "chapter-09:first": [cancelLosers, unpackWait],
   "chapter-09:timeout": [sweepPlainDef, timeoutFromParam, emptyIsFalsy],
+  "chapter-10:scaffold": [noBackslash],
+  "chapter-10:lock": [lockSpansAwait, stateInInit],
+  "chapter-10:sweep": [sweepGather, formatSpecPad],
+  "chapter-10:snapshot": [sortedCopy, readsDontMutate],
+  "chapter-10:pulse": [atomicStatement, underscoreUnused],
+  "chapter-10.2:scaffold": [noStarImport],
+  "chapter-10.2:parse": [strptimeNotSlicing, letItRaise],
+  "chapter-10.2:deadline": [timedeltaMath, divmodSplit],
+  "chapter-10.2:log": [zipLog, joinLog],
+  "chapter-11:scaffold": [noBuiltinShadow],
+  "chapter-11:location": [requiredKeys, explicitFields],
+  "chapter-11:manifest": [comprehensionBuild, dataclassTypes],
+  "chapter-11:fetch": [withResponse, statusFirst],
+  "chapter-11:validate": [raiseDontPrint, anyNotFlag],
 };
